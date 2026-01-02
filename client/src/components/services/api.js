@@ -1,0 +1,148 @@
+// services/api.js
+const API_BASE_URL = "http://localhost:5000/api";
+
+// Functional API service
+const ApiService = () => {
+  
+// --- inside api.js ---
+const request = async (endpoint, options = {}) => {
+  const url = `${API_BASE_URL}${endpoint}`;
+  const token = localStorage.getItem("token");
+
+  const config = {
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+    ...options,
+  };
+
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+    // console.log(`Making request to ${endpoint} with token`);
+  } else {
+    // console.log(`Making request to ${endpoint} without token`);
+  }
+
+  try {
+    const response = await fetch(url, config);
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      console.error("API Request Failed:", data.message || response.statusText);
+      return {
+        success: false,
+        status: response.status,
+        message: data.message || "Something went wrong.",
+      };
+    }
+
+    return { success: true, ...data };
+  } catch (error) {
+    console.error("API Error:", error.message);
+    return {
+      success: false,
+      message: "Network error. Please try again later.",
+    };
+  }
+};
+
+  const register = async (userData) =>
+    request("/auth/register", { method: "POST", body: JSON.stringify(userData) });
+
+  const login = async (credentials) => {
+    const data = await request("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    });
+
+    if (data.token) {
+      localStorage.setItem("token", data.token);
+      // console.log("Token stored after login:", data.token);
+    }
+
+    return data;
+  };
+
+  const getCurrentUser = async () => request("/auth/me");
+
+  const logout = () => {
+    localStorage.removeItem("token");
+    // console.log("Token removed on logout");
+  };
+  const addIncome = async (incomeData) =>
+    request("/income", { method: "POST", body: JSON.stringify(incomeData) });
+
+  const getIncomes = async () => request("/income");
+
+  const updateIncome = async (id, incomeData) =>
+    request(`/income/${id}`, { method: "PUT", body: JSON.stringify(incomeData) });
+
+  const deleteIncome = async (id) => request(`/income/${id}`, { method: "DELETE" });
+
+  const addExpense = async (expenseData) =>
+    request("/expenses", { method: "POST", body: JSON.stringify(expenseData) });
+
+  const getExpenses = async () => request("/expenses");
+
+  const updateExpense = async (id, expenseData) =>
+    request(`/expenses/${id}`, { method: "PUT", body: JSON.stringify(expenseData) });
+
+  const deleteExpense = async (id) => request(`/expenses/${id}`, { method: "DELETE" });
+
+  const addGoal = async (goalData) =>
+    request("/goals/add", { method: "POST", body: JSON.stringify(goalData) });
+
+  const getGoals = async () => request("/goals");
+
+  const addSavingToGoal = async (goalId, amount) =>
+    request("/goals/add-saving", {
+      method: "POST",
+      body: JSON.stringify({ goalId, amount }),
+    });
+
+  const deleteGoal = async (id) => request(`/goals/${id}`, { method: "DELETE" });
+
+  const getSummary = async (type) => {
+    const token = localStorage.getItem("token");
+    const endpoint = type === "monthly" ? "/summary/monthly" : "/summary/yearly";
+
+    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (!res.ok) throw new Error("Failed to fetch summary data");
+
+    return res.json(); 
+  };
+
+  const isAuthenticated = () => !!localStorage.getItem("token");
+  const getToken = () => localStorage.getItem("token");
+  const setToken = (token) => localStorage.setItem("token", token);
+  return {
+    request,
+    register,
+    login,
+    getCurrentUser,
+    logout,
+    addIncome,
+    getIncomes,
+    updateIncome,
+    deleteIncome,
+    addExpense,
+    getExpenses,
+    updateExpense,
+    deleteExpense,
+    addGoal,
+    getGoals,
+    addSavingToGoal,
+    deleteGoal,
+    getSummary,
+    isAuthenticated,
+    getToken,
+    setToken,
+  };
+};
+
+export default ApiService();
+

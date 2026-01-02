@@ -1,0 +1,85 @@
+
+.heading{
+  font-size: 3.5rem;
+  word-spacing: -4px;
+  line-height: 1;
+  color: white;
+  font-weight: 700;
+}
+.para{
+  margin-top: 30px;
+  font-size: 20px;
+  color: white;
+}
+.para2{
+  font-size: medium;
+  color: lightslategray;
+  font-size: 17px;
+}
+button.but{
+  background: #00A8E8 ;
+    border: none ;
+    color: #fff ;
+    padding: 11px 20px ;
+    border-radius: 6px;
+    font-weight: 600 ;
+    transition: all 0.3s ease ;
+}
+button.but:hover{
+  background: #0095CC ;
+    transform: translateY(-10px);
+    box-shadow: 0 6px 20px rgba(95, 113, 120, 0.4) ;
+}
+button.headingbtn{
+  background: #00A8E8 ;
+    border: none ;
+    color: #fff ;
+    padding: 11px 20px ;
+    border-radius: 6px;
+    font-weight: 600 ;
+    transition: all 0.3s ease ;
+    margin-left: 150px;
+    margin-top: 10px;
+    max-width: fit-content;
+}
+button.but:hover{
+  background: #0095CC ;
+  color: black;
+    transform: translateY(-5px);
+    box-shadow: 0 6px 20px rgba(95, 113, 120, 0.4) ;
+}
+
+@media screen and (max-width: 576px) {
+    .heading{
+      font-size: 3.5rem;
+      text-align: center;
+      font-family: 'Times New Roman', Times, serif;
+      font-weight: 600;
+    }
+    .desktopbreak{
+      display: none;
+    }
+    .para{
+  margin-top: 30px;
+  font-size: 20px;
+  color: white;
+}
+.para2{
+  color: lightslategray;
+  font-size: 17px;
+}
+    
+  button.but {
+    display: block ;
+    margin: 0 auto ;
+    text-align: center ;
+    font-size: 10px;
+  }
+  .but:active{
+    background: #007bb5;
+  transform: scale(0.98);
+  }
+  
+
+
+}

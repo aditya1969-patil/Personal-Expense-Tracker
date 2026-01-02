@@ -1,0 +1,27 @@
+.goalCard {
+  background: #1a2b34 !important;
+  color: white !important;
+  padding: 6px;
+  border-radius: 12px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease, background-color 0.3s ease,
+    box-shadow 0.3s ease;
+  cursor: pointer;
+  border: 1px solid transparent;
+  height: 140px;
+}
+.goalCard:hover {
+  background: #223843;
+  transform: translateY(-5px);
+  border: 1px solid #38bdf8;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+.addGoalButton{
+  margin-top: 20px;
+  color: black !important;
+  background-color: #38bdf8 !important;
+}
+.addGoalButton:hover{
+  background-color: #2563eb !important;
+  color: #ffffff !important;
+}

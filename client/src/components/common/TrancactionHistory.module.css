@@ -1,0 +1,35 @@
+.customPagination {
+  background-color: #0c1821; 
+  border: 1px solid #3a4a57;
+  border-radius: 12px;
+  padding: 6px 10px;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.05);
+}
+
+.customPagination .page-link {
+  background-color: #13232f;
+  color: #ffffff;
+  border: 1px solid #3a4a57;
+  margin: 0 2px;
+  border-radius: 8px;
+  transition: all 0.3s ease;
+}
+
+.customPagination .page-link:hover {
+  background-color: #1d2f3d;
+  border-color: #66b2ff;
+  color: #66b2ff;
+}
+
+.customPagination .active > .page-link {
+  background-color: #007bff;
+  border-color: #66b2ff;
+  color: #fff;
+  box-shadow: 0 0 6px rgba(102, 178, 255, 0.5);
+}
+
+.customPagination .disabled > .page-link {
+  background-color: #101b24;
+  color: #555;
+  border-color: #2c3e50;
+}

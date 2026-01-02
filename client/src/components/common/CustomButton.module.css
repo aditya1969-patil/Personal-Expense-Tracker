@@ -1,0 +1,27 @@
+.addIncome{
+    border: 1px solid green;
+    border-radius: 8px;
+    height: 32px;
+    width: 130px;
+    color: green;
+    background-color: black;
+}
+.addIncome:hover{
+    color: white;
+    background-color: green;
+}
+
+.addExpense{
+     border: 1px solid red;
+      margin-left: 20px;
+     height: 32px;
+    width: 130px;
+    border-radius: 8px;
+    color: red;
+    background-color: black;
+}
+.addExpense:hover{
+    color: white;
+    background-color: red;
+    
+}
