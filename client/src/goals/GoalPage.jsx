@@ -11,6 +11,7 @@ const GoalPage = () => {
   const [showAddGoalModel, setShowAddGoalModel] = useState(false);
   const [showSaving, setShowSaving] = useState(false);
   const [selectedGoal, setSelectedGoal] = useState(null);
+  const [editingGoal, setEditingGoal] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -36,12 +37,24 @@ const GoalPage = () => {
     }
   };
 
-  const handleAddGoal = (newGoal) => {
-    setGoals(prevGoals => {
-      const updatedGoals = [...prevGoals, newGoal];
-      return updatedGoals;
-    });
+  const handleAddGoal = (savedGoal) => {
+    setGoals((prevGoals) =>
+      prevGoals.some((goal) => goal._id === savedGoal._id)
+        ? prevGoals.map((goal) => (goal._id === savedGoal._id ? savedGoal : goal))
+        : [savedGoal, ...prevGoals]
+    );
     setShowAddGoalModel(false);
+    setEditingGoal(null);
+  };
+
+  const handleDeleteGoal = async (goal) => {
+    if (!window.confirm(`Delete goal "${goal.title}"?`)) return;
+    const response = await apiservice.deleteGoal(goal._id);
+    if (!response.success) {
+      setError(response.message || "Failed to delete goal");
+      return;
+    }
+    setGoals((prevGoals) => prevGoals.filter((g) => g._id !== goal._id));
   };
     const handleAddSaving = async (updatedGoal) => {
     setGoals(prevGoals => 
@@ -54,7 +67,13 @@ const GoalPage = () => {
     <Container>
       <div className="d-flex justify-content-between align-items-center mb-4">
         <h3 className="fw-bold text-center mt-3 text-white">My Ambitions</h3>
-        <Button className={styles.addGoalButton} onClick={() => setShowAddGoalModel(true)}>
+        <Button
+          className={styles.addGoalButton}
+          onClick={() => {
+            setEditingGoal(null);
+            setShowAddGoalModel(true);
+          }}
+        >
           Add Goal
         </Button>
       </div>
@@ -69,13 +88,21 @@ const GoalPage = () => {
             setSelectedGoal(goal);
             setShowSaving(true);
           }}
-          onGoalUpdate={fetchGoals}
+          onEdit={(goal) => {
+            setEditingGoal(goal);
+            setShowAddGoalModel(true);
+          }}
+          onDelete={handleDeleteGoal}
         />
       )}
 
       <AddGoalModel
         show={showAddGoalModel}
-        onHide={() => setShowAddGoalModel(false)}
+        goal={editingGoal}
+        onHide={() => {
+          setShowAddGoalModel(false);
+          setEditingGoal(null);
+        }}
         onAddGoal={handleAddGoal}
       />
       

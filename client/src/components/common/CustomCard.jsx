@@ -1,6 +1,7 @@
 import React from "react";
 import { Card, Col, Row } from "react-bootstrap";
 import styles from './CustomCard.module.css'
+import { formatMoney } from "../../utils/format";
 
 const CustomCard = ({title,value,className}) => {
   return (
@@ -8,7 +9,7 @@ const CustomCard = ({title,value,className}) => {
       <Row className="text-start">
         <Col>
          <h1 className={`${styles['titleStyle']} ${className}`}>{title}</h1>
-          <h2 className={`fs-4 ${className}`}>₹{value}</h2>
+          <h2 className={`fs-4 ${className}`}>{formatMoney(value)}</h2>
           <p className={`${styles['paraStyle']} ${className}`}>All time</p>
         </Col>
       </Row>

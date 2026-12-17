@@ -7,6 +7,7 @@ import CustomCard from "../common/CustomCard";
 import styles from "../common/CustomCard.module.css";
 import apiService from "../services/api.js";
 import GraphSummary from "../common/GraphSummary.jsx";
+import { round2 } from "../../utils/format";
 
 const Dashboard = () => {
   const [income, setIncome] = useState(0);
@@ -15,12 +16,17 @@ const Dashboard = () => {
   const [user, setUser] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [recentTransactions, setRecentTransactions] = useState([]);
+  const [, setRecentTransactions] = useState([]);
 
   const navigate = useNavigate();
   useEffect(() => {
     const token = localStorage.getItem("token");
-    const username = localStorage.getItem("username");
+    let storedUser = null;
+    try {
+      storedUser = JSON.parse(localStorage.getItem("user") || "null");
+    } catch {
+      storedUser = null;
+    }
     if (!token) {
       navigate("/login");
       return;
@@ -30,15 +36,13 @@ const Dashboard = () => {
       try {
         const userData = await apiService.getCurrentUser();
         setUser({
-          username: userData.user?.name || username || "User",
-          email:
-            userData.user?.email || localStorage.getItem("userEmail") || "",
+          username: userData.user?.name || storedUser?.name || "User",
+          email: userData.user?.email || storedUser?.email || "",
         });
         fetchDashboardData();
-      } catch (error) {
+      } catch {
         localStorage.removeItem("token");
-        localStorage.removeItem("username");
-        localStorage.removeItem("userEmail");
+        localStorage.removeItem("user");
         navigate("/");
       }
     };
@@ -55,14 +59,26 @@ const Dashboard = () => {
         apiService.getExpenses(),
       ]);
 
-      const totalIncome =
-        incomesRes.data?.reduce((sum, item) => sum + item.amount, 0) || 0;
-      const totalExpenses =
-        expensesRes.data?.reduce((sum, item) => sum + item.amount, 0) || 0;
+      // Honest failure: a server error must not look like "₹0 everywhere".
+      if (!incomesRes.success || !expensesRes.success) {
+        setError(
+          incomesRes.message ||
+            expensesRes.message ||
+            "Failed to load your financial data. Please refresh the page."
+        );
+        return;
+      }
+
+      const totalIncome = round2(
+        (incomesRes.data || []).reduce((sum, item) => sum + item.amount, 0)
+      );
+      const totalExpenses = round2(
+        (expensesRes.data || []).reduce((sum, item) => sum + item.amount, 0)
+      );
 
       setIncome(totalIncome);
       setExpenses(totalExpenses);
-      setRemaining(totalIncome - totalExpenses);
+      setRemaining(round2(totalIncome - totalExpenses));
       const allTransactions = [
         ...(incomesRes.data?.map((item) => ({ ...item, type: "income" })) ||
           []),
@@ -75,24 +91,17 @@ const Dashboard = () => {
         .slice(0, 5);
 
       setRecentTransactions(allTransactions);
-    } catch (error) {
+    } catch {
       setError("Failed to load your financial data. Please refresh the page.");
-
-      if (error.message.includes("401")) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("username");
-        localStorage.removeItem("userEmail");
-        navigate("/");
-      }
     } finally {
       setLoading(false);
     }
   };
   const handleIncomeAdded = async (newIncome) => {
     if (newIncome && newIncome.amount) {
-      const newIncomeAmount = income + newIncome.amount;
+      const newIncomeAmount = round2(income + newIncome.amount);
       setIncome(newIncomeAmount);
-      setRemaining(newIncomeAmount - expenses);
+      setRemaining(round2(newIncomeAmount - expenses));
 
       setRecentTransactions((prev) => [
         { ...newIncome, type: "income" },
@@ -105,9 +114,9 @@ const Dashboard = () => {
 
   const handleExpenseAdded = async (newExpense) => {
     if (newExpense && newExpense.amount) {
-      const newExpenseAmount = expenses + newExpense.amount;
+      const newExpenseAmount = round2(expenses + newExpense.amount);
       setExpenses(newExpenseAmount);
-      setRemaining(income - newExpenseAmount);
+      setRemaining(round2(income - newExpenseAmount));
       setRecentTransactions((prev) => [
         { ...newExpense, type: "expense" },
         ...prev.slice(0, 4),

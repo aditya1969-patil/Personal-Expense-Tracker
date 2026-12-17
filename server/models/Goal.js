@@ -16,11 +16,13 @@ const goalSchema = new mongoose.Schema(
     },
     targetAmount: {
       type: Number,
-      required: true,
+      required: [true, "Target amount is required"],
+      min: [0.01, "Target amount must be greater than 0"],
     },
     currentSaving: {
       type: Number,
       default: 0,
+      min: [0, "Current saving cannot be negative"],
     },
     deadline: {
       type: Date,

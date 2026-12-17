@@ -17,9 +17,14 @@ const Header = () => {
 
   useEffect(() => {
     const token = localStorage.getItem("token");
-    const savedUsername = localStorage.getItem("username");
+    let storedUser = null;
+    try {
+      storedUser = JSON.parse(localStorage.getItem("user") || "null");
+    } catch {
+      storedUser = null;
+    }
     setIsAuthenticated(!!token);
-    setUsername(savedUsername || "");
+    setUsername(storedUser?.name || storedUser?.email || "");
   }, [location]);
   useEffect(() => {
   const handleScroll = () => {
@@ -35,7 +40,7 @@ const Header = () => {
 
   const handleLogout = () => {
     localStorage.removeItem("token");
-    localStorage.removeItem("username");
+    localStorage.removeItem("user");
     localStorage.removeItem("rememberedEmail");
     setIsAuthenticated(false);
     setUsername("");
@@ -119,6 +124,10 @@ const Header = () => {
 
             <Nav className="ms-auto">
               {isAuthenticated ? (
+                <>
+                {username && (
+                  <span className="text-light me-2 align-self-center">{username}</span>
+                )}
                 <Button
                   variant="outline-light"
                   size="sm"
@@ -129,6 +138,7 @@ const Header = () => {
                 >
                   Logout
                 </Button>
+                </>
               ) : (
                 <Button
                   variant="outline-light"
