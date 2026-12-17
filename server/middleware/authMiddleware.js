@@ -27,6 +27,17 @@ export const authenticate = async (req, res, next) => {
       });
     }
 
+    // Tokens issued before a password reset are no longer valid.
+    if (
+      user.passwordChangedAt &&
+      decoded.iat * 1000 < new Date(user.passwordChangedAt).getTime()
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Password was changed. Please log in again.",
+      });
+    }
+
     // 4️⃣ Attach user to request for next middleware or controller
     req.user = user;
     next();

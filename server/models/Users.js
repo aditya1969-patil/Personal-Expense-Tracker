@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
+import { createRawToken, hashToken } from "../utils/tokens.js";
 
 const UserSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
@@ -8,8 +8,13 @@ const UserSchema = new mongoose.Schema({
   password: { type: String, required: true },
   phone: { type: String },
   isVerified: { type: Boolean, default: false },
+  // Only SHA-256 hashes of email tokens are stored; raw token lives in the link.
   verificationToken: { type: String },
-  verificationTokenExpires: { type: Date }
+  verificationTokenExpires: { type: Date },
+  passwordResetToken: { type: String },
+  passwordResetExpires: { type: Date },
+  // Login JWTs issued before this time are rejected (set on password reset).
+  passwordChangedAt: { type: Date },
 }, { timestamps: true });
 
 // Hash password before saving
@@ -25,10 +30,17 @@ UserSchema.methods.comparePassword = async function (candidatePassword) {
 };
 
 UserSchema.methods.generateVerificationToken = function () {
-  const token = crypto.randomBytes(32).toString("hex");
-  this.verificationToken = crypto.createHash("sha256").update(token).digest("hex");
-  this.verificationTokenExpires = Date.now() + 60 * 60 * 1000; 
-  return token; 
+  const token = createRawToken();
+  this.verificationToken = hashToken(token);
+  this.verificationTokenExpires = Date.now() + 24 * 60 * 60 * 1000; // 24 hours
+  return token;
+};
+
+UserSchema.methods.generatePasswordResetToken = function () {
+  const token = createRawToken();
+  this.passwordResetToken = hashToken(token);
+  this.passwordResetExpires = Date.now() + 60 * 60 * 1000; // 1 hour
+  return token;
 };
 
 export default mongoose.model("User", UserSchema);

@@ -1,160 +1,197 @@
-
 import User from "../models/Users.js";
 import jwt from "jsonwebtoken";
-import sendVerificationEmail  from "../utils/sendEmail.js";
+import { sendVerificationEmail, sendPasswordResetEmail } from "../utils/sendEmail.js";
+import { hashToken, isExpired } from "../utils/tokens.js";
 
-const generateToken = (userId) => {
-  return jwt.sign({ userId }, process.env.JWT_SECRET, {
+const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
+const frontendURL = () => process.env.FRONTEND_URL || "http://localhost:5173";
+
+const generateToken = (userId) =>
+  jwt.sign({ userId }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || "7d",
   });
-};
 
 const sendTokenResponse = (user, statusCode, res) => {
-  const token = generateToken(user._id);
-
   res.status(statusCode).json({
     success: true,
-    token,
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-    },
-    message: statusCode === 201 ? "Registration successful" : "Login successful",
+    token: generateToken(user._id),
+    user: { id: user._id, name: user.name, email: user.email, phone: user.phone },
+    message: "Login successful",
   });
 };
 
+// Register: create the (unverified) user with a hashed password in DB and email
+// a random verification token. The password never leaves the server.
 export const registerUser = async (req, res) => {
   try {
-    const { name, email, password, phone } = req.body;
-
+    const { name, password, phone } = req.body;
+    const email = normalizeEmail(req.body.email);
     if (!name || !email || !password)
       return res.status(400).json({ success: false, message: "All fields are required" });
 
-    const existingUser = await User.findOne({ email });
-    if (existingUser)
-      return res.status(400).json({ success: false, message: "Email already registered" });
+    let user = await User.findOne({ email });
+    if (user && user.isVerified)
+      return res.status(409).json({ success: false, message: "Email already registered" });
 
-    // Create token with temporary user data
-    const token = jwt.sign({ name, email, password, phone }, process.env.JWT_SECRET, { expiresIn: "10m" });
+    if (user) {
+      // Registered before but never verified: refresh details + new link.
+      user.name = name;
+      user.password = password;
+      if (phone !== undefined) user.phone = phone;
+    } else {
+      user = new User({ name, email, password, phone: phone || "", isVerified: false });
+    }
+    const rawToken = user.generateVerificationToken();
+    await user.save();
 
-    const emailSent = await sendVerificationEmail(email, token);
+    const emailSent = await sendVerificationEmail(email, rawToken);
     if (!emailSent)
-      return res.status(500).json({ success: false, message: "Failed to send verification email." });
+      return res.status(502).json({
+        success: false,
+        message: "Account created but verification email could not be sent. Use resend verification.",
+      });
 
     return res.status(200).json({
       success: true,
       message: "Verification email sent. Please check your inbox.",
     });
   } catch (error) {
-    console.error("❌ Registration Error:", error);
+    if (error.code === 11000)
+      return res.status(409).json({ success: false, message: "Email already registered" });
+    console.error("Registration Error:", error.message);
     res.status(500).json({ success: false, message: "Server error during registration." });
   }
 };
 
-// Step 2: Verify token → Create user + show success message
 export const verifyEmail = async (req, res) => {
+  const redirect = (status) =>
+    res.redirect(`${frontendURL()}/verification-success?status=${status}`);
   try {
-    const { token } = req.params;
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    // Create user now since verification is confirmed
-    const existingUser = await User.findOne({ email: decoded.email });
-    if (existingUser) {
-      return res.send(`
-        <div style="font-family: Arial; text-align: center; margin-top: 100px;">
-          <h2 style="color: #ffc107;">Email already verified!</h2>
-          <a href="${process.env.FRONTEND_URL}/login"
-             style="padding: 10px 20px; background: #007bff; color: #fff; border-radius: 5px;
-                    text-decoration: none; display: inline-block; margin-top: 15px;">
-            Go to Login
-          </a>
-        </div>
-      `);
-    }
-
-    const user = new User({
-      name: decoded.name,
-      email: decoded.email,
-      password: decoded.password,
-      phone: decoded.phone || "",
-      isVerified: true,
-    });
-
+    const user = await User.findOne({ verificationToken: hashToken(req.params.token) });
+    if (!user || isExpired(user.verificationTokenExpires)) return redirect("failed");
+    if (user.isVerified) return redirect("already-verified");
+    user.isVerified = true;
+    user.verificationToken = undefined;
+    user.verificationTokenExpires = undefined;
     await user.save();
-
-    // Show a success page
-    return res.send(`
-      <div style="font-family: Arial; text-align: center; padding: 60px;">
-        <h1 style="color: #28a745;">🎉 Verification Successful!</h1>
-        <p style="font-size: 18px;">Your account has been created successfully.</p>
-        <a href="${process.env.FRONTEND_URL}/login"
-           style="padding: 10px 20px; background: #007bff; color: white;
-           border-radius: 5px; text-decoration: none; margin-top: 20px; display: inline-block;">
-          Go to Login
-        </a>
-      </div>
-    `);
+    return redirect("success");
   } catch (error) {
-    console.error("Email Verification Error:", error);
-    res.status(400).send(`
-      <div style="font-family: Arial; text-align: center; margin-top: 100px;">
-        <h1 style="color: red;">Verification Failed or Link Expired</h1>
-      </div>
-    `);
+    console.error("Email Verification Error:", error.message);
+    return redirect("failed");
   }
 };
 
+// Generic response either way: never reveal whether an account exists.
+export const resendVerification = async (req, res) => {
+  const generic = {
+    success: true,
+    message: "If this email is registered and not verified, a verification link has been sent.",
+  };
+  try {
+    const email = normalizeEmail(req.body.email);
+    if (email) {
+      const user = await User.findOne({ email });
+      if (user && !user.isVerified) {
+        const rawToken = user.generateVerificationToken();
+        await user.save();
+        await sendVerificationEmail(email, rawToken);
+      }
+    }
+    return res.status(200).json(generic);
+  } catch (error) {
+    console.error("Resend Verification Error:", error.message);
+    return res.status(200).json(generic);
+  }
+};
 
 export const loginUser = async (req, res) => {
   try {
-    const { email, password } = req.body;
-
-    if (!email || !password) {
+    const { password } = req.body;
+    const email = normalizeEmail(req.body.email);
+    if (!email || !password)
       return res.status(400).json({ success: false, message: "Email and password are required" });
-    }
 
-    const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user || !(await user.comparePassword(password))) {
+    const user = await User.findOne({ email });
+    if (!user || !(await user.comparePassword(password)))
       return res.status(401).json({ success: false, message: "Invalid email or password" });
-    }
 
-    // Block login if email not verified
-    if (!user.isVerified) {
+    if (!user.isVerified)
       return res.status(403).json({
         success: false,
-        message: "Email not verified. Please check your inbox.",
+        code: "EMAIL_NOT_VERIFIED",
+        message: "Email not verified. Please check your inbox or resend the verification email.",
       });
-    }
 
     sendTokenResponse(user, 200, res);
   } catch (error) {
-    console.error("Login Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Server error during login",
+    console.error("Login Error:", error.message);
+    res.status(500).json({ success: false, message: "Server error during login" });
+  }
+};
+
+// Generic response either way: never reveal whether an account exists.
+export const forgotPassword = async (req, res) => {
+  const generic = {
+    success: true,
+    message: "If this email is registered, a password reset link has been sent.",
+  };
+  try {
+    const email = normalizeEmail(req.body.email);
+    if (email) {
+      const user = await User.findOne({ email });
+      if (user && user.isVerified) {
+        const rawToken = user.generatePasswordResetToken();
+        await user.save();
+        await sendPasswordResetEmail(email, rawToken);
+      }
+    }
+    return res.status(200).json(generic);
+  } catch (error) {
+    console.error("Forgot Password Error:", error.message);
+    return res.status(200).json(generic);
+  }
+};
+
+export const resetPassword = async (req, res) => {
+  try {
+    const { password } = req.body;
+    if (!password || password.length < 8)
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters.",
+      });
+    const user = await User.findOne({ passwordResetToken: hashToken(req.params.token) });
+    if (!user || isExpired(user.passwordResetExpires))
+      return res.status(400).json({
+        success: false,
+        message: "Reset link is invalid or expired. Please request a new one.",
+      });
+    user.password = password;
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+    user.passwordChangedAt = new Date();
+    await user.save();
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successful. Please log in with your new password.",
     });
+  } catch (error) {
+    console.error("Reset Password Error:", error.message);
+    res.status(500).json({ success: false, message: "Server error during password reset." });
   }
 };
 
 export const getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id).select("-password");
+    if (!user)
+      return res.status(401).json({ success: false, message: "User not found. Please log in again." });
     res.status(200).json({
       success: true,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-      },
+      user: { id: user._id, name: user.name, email: user.email, phone: user.phone },
     });
   } catch (error) {
-    console.error("Get User Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Server error while fetching user data",
-    });
+    console.error("Get User Error:", error.message);
+    res.status(500).json({ success: false, message: "Server error while fetching user data" });
   }
 };

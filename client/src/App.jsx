@@ -1,5 +1,4 @@
 import React from "react";
-import ReactDOM from "react-dom/client";
 import {
   BrowserRouter as Router,
   Routes,
@@ -15,6 +14,7 @@ import GoalPage from "./goals/GoalPage";
 import HomePage from "./components/auth/HomePage";
 import Verification from "./components/auth/Verification";
 import LoginForm from "./components/auth/Login";
+import ResetPassword from "./components/auth/ResetPassword";
 const ProtectedRoute = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(null);
 
@@ -99,6 +99,7 @@ function App() {
             />
 
             <Route path="/verification-success" element={<Verification />} />
+            <Route path="/reset-password/:token" element={<ResetPassword />} />
             
             <Route
               path="/dashboard"
