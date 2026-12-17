@@ -21,6 +21,7 @@ import {
 } from "react-bootstrap";
 import { useNavigate } from "react-router-dom";
 import apiService from "../services/api.js";
+import { pendingTransactions } from "../../utils/outbox";
 import AddIncome from "./AddIncome.jsx";
 import AddExpence from "./AddExpence.jsx";
 import styles from "./TrancactionHistory.module.css";
@@ -49,7 +50,12 @@ const COLUMN_DEFINITIONS = Object.freeze([
     key: "description",
     label: "Description",
     renderHeader: () => "Description",
-    renderCell: (t) => t.description || "-",
+    renderCell: (t) => (
+      <>
+        {t.description || "-"}
+        {t.pending && <span className="badge bg-warning text-dark ms-2">Pending sync</span>}
+      </>
+    ),
   },
   {
     key: "category",
@@ -87,16 +93,19 @@ const COLUMN_DEFINITIONS = Object.freeze([
     key: "actions",
     label: "Actions",
     renderHeader: () => "Actions",
-    renderCell: (t, onEditClick, onDeleteClick) => (
-      <div className="d-flex gap-1">
-        <Button size="sm" variant="primary" onClick={() => onEditClick(t)}>
-          Edit
-        </Button>
-        <Button size="sm" variant="outline-danger" onClick={() => onDeleteClick(t)}>
-          Delete
-        </Button>
-      </div>
-    ),
+    renderCell: (t, onEditClick, onDeleteClick) =>
+      t.pending ? (
+        <span className="text-muted small">Syncs when online</span>
+      ) : (
+        <div className="d-flex gap-1">
+          <Button size="sm" variant="primary" onClick={() => onEditClick(t)}>
+            Edit
+          </Button>
+          <Button size="sm" variant="outline-danger" onClick={() => onDeleteClick(t)}>
+            Delete
+          </Button>
+        </div>
+      ),
   },
 ]);
 
@@ -139,6 +148,7 @@ const TransactionHistory = () => {
         return;
       }
       setTransactions([
+        ...pendingTransactions(),
         ...(incomesRes.data || []).map((t) => ({ ...t, type: "income" })),
         ...(expensesRes.data || []).map((t) => ({ ...t, type: "expense" })),
       ]);

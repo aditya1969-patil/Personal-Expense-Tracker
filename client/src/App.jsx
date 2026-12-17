@@ -15,6 +15,7 @@ import HomePage from "./components/auth/HomePage";
 import Verification from "./components/auth/Verification";
 import LoginForm from "./components/auth/Login";
 import ResetPassword from "./components/auth/ResetPassword";
+import { InstallPrompt, OfflineBanner } from "./components/common/PwaPrompts";
 const ProtectedRoute = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(null);
 
@@ -68,6 +69,8 @@ function App() {
     <Router>
       <div className="App">
         <Header />
+        <OfflineBanner />
+        <InstallPrompt />
         <main>
           <Routes>
             {/* Public Routes */}

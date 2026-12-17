@@ -1,4 +1,6 @@
 // services/api.js
+import { enqueue, flushOutbox, newClientId } from "../../utils/outbox";
+
 const API_BASE_URL = "http://localhost:5000/api";
 
 // Functional API service
@@ -49,6 +51,8 @@ const request = async (endpoint, options = {}) => {
     console.error("API Error:", error.message);
     return {
       success: false,
+      status: 0,
+      code: "NETWORK_ERROR",
       message: "Network error. Please try again later.",
     };
   }
@@ -97,9 +101,36 @@ const request = async (endpoint, options = {}) => {
   const logout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+    // Cached API responses belong to this user; drop them on logout.
+    if (typeof caches !== "undefined") caches.delete("spendora-api").catch(() => {});
   };
-  const addIncome = async (incomeData) =>
-    request("/income", { method: "POST", body: JSON.stringify(incomeData) });
+  // Add with offline queue: every entry carries a clientId (server dedupes
+  // on it). Offline / network failure queues to the outbox and returns a
+  // pending record so the UI can show it immediately.
+  const addTransaction = async (type, endpoint, data) => {
+    const payload = { ...data, clientId: data.clientId || newClientId() };
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      enqueue({ type, payload, clientId: payload.clientId });
+      return { success: true, queued: true, data: { ...payload, _id: payload.clientId, type, pending: true } };
+    }
+    const result = await request(endpoint, { method: "POST", body: JSON.stringify(payload) });
+    if (!result.success && result.code === "NETWORK_ERROR") {
+      enqueue({ type, payload, clientId: payload.clientId });
+      return { success: true, queued: true, data: { ...payload, _id: payload.clientId, type, pending: true } };
+    }
+    return result;
+  };
+
+  // Send queued offline entries in order; stops on 401/failure, keeps queue.
+  const syncOutbox = () =>
+    flushOutbox((item) =>
+      request(item.type === "income" ? "/income" : "/expenses", {
+        method: "POST",
+        body: JSON.stringify({ ...item.payload, clientId: item.clientId }),
+      })
+    );
+
+  const addIncome = async (incomeData) => addTransaction("income", "/income", incomeData);
 
   const getIncomes = async () => request("/income");
 
@@ -108,8 +139,7 @@ const request = async (endpoint, options = {}) => {
 
   const deleteIncome = async (id) => request(`/income/${id}`, { method: "DELETE" });
 
-  const addExpense = async (expenseData) =>
-    request("/expenses", { method: "POST", body: JSON.stringify(expenseData) });
+  const addExpense = async (expenseData) => addTransaction("expense", "/expenses", expenseData);
 
   const getExpenses = async () => request("/expenses");
 
@@ -173,6 +203,7 @@ const request = async (endpoint, options = {}) => {
     resetPassword,
     logout,
     addIncome,
+    syncOutbox,
     getIncomes,
     updateIncome,
     deleteIncome,

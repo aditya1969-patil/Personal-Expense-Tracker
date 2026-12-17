@@ -298,3 +298,48 @@ test("add expense/income reject NaN amount and round to paise", async () => {
   assert.equal(parsePositiveAmount(0), null);
   assert.equal(parsePositiveAmount(""), null);
 });
+
+test("offline sync clientId dedupe: same clientId twice = one record", async () => {
+  const body = {
+    amount: 499,
+    description: "Offline groceries",
+    category: "Food",
+    transactionDate: "2026-01-06",
+    clientId: "test-client-id-1",
+  };
+  const first = await call("POST", "/api/expenses", userA, body);
+  assert.equal(first.status, 201);
+  assert.equal(first.data.data.clientId, "test-client-id-1");
+
+  // Retry after a lost response: returns the existing record, no duplicate.
+  const retry = await call("POST", "/api/expenses", userA, body);
+  assert.equal(retry.status, 200);
+  assert.equal(retry.data.deduped, true);
+  assert.equal(String(retry.data.data._id), String(first.data.data._id));
+  assert.equal(
+    expenseStore.filter((e) => e.clientId === "test-client-id-1").length,
+    1
+  );
+
+  // Another user may reuse the same clientId (index is per-user).
+  const otherUser = await call("POST", "/api/expenses", userB, body);
+  assert.equal(otherUser.status, 201);
+  assert.notEqual(String(otherUser.data.data._id), String(first.data.data._id));
+
+  // Income dedupes the same way.
+  const incomeBody = {
+    amount: 1000,
+    category: "Salary",
+    transactionDate: "2026-01-06",
+    clientId: "test-client-id-2",
+  };
+  const inc1 = await call("POST", "/api/income", userA, incomeBody);
+  const inc2 = await call("POST", "/api/income", userA, incomeBody);
+  assert.equal(inc1.status, 201);
+  assert.equal(inc2.status, 200);
+  assert.equal(inc2.data.deduped, true);
+  assert.equal(
+    incomeStore.filter((i) => i.clientId === "test-client-id-2").length,
+    1
+  );
+});

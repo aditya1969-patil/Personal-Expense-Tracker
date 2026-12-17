@@ -40,7 +40,9 @@ const expenseSchema = new mongoose.Schema({
   type: { 
     type: String, 
     default: "expense" 
-  }
+  },
+  // Offline-sync id from the client outbox; dedupes retries.
+  clientId: { type: String, maxlength: 100 }
 }, { 
   timestamps: true 
 });
@@ -52,5 +54,7 @@ expenseSchema.virtual("finalCategory").get(function() {
 
 // Index for better query performance
 expenseSchema.index({ userId: 1, transactionDate: -1 });
+// One record per offline entry per user (sparse: online entries may omit it).
+expenseSchema.index({ userId: 1, clientId: 1 }, { unique: true, sparse: true });
 
 export default mongoose.model("Expense", expenseSchema);

@@ -82,6 +82,28 @@ No client secret is needed for this flow.
 6. Restart the server. The **Continue with Google** button now appears on
    the Login and Register dialogs.
 
+## PWA (installable app + offline entries)
+
+Spendora is a Progressive Web App (vite-plugin-pwa / Workbox):
+
+- **Install:** on Android/Chrome an "Install App" banner appears; on iPhone
+  Safari use Share -> "Add to Home Screen". The app then opens standalone
+  from the home-screen icon.
+- **Offline:** the app shell is precached and the last-seen API data is
+  runtime-cached (NetworkFirst), so the app opens and shows your data
+  without network. An offline banner shows while you are offline.
+- **Offline entries:** income/expense added offline is queued on the device
+  (localStorage outbox, shown as "Pending sync" in History and counted in
+  Dashboard totals) and synced in order when you are back online or reopen
+  the app. Each entry carries a `clientId`; the server dedupes on
+  (user, clientId), so retries never double-create a transaction. If the
+  session has expired, sync pauses (queue kept) until you log in again.
+- **Goals** (add goal / add saving) are online-only for now.
+- **Updates:** the service worker auto-updates silently on the next load
+  after a new deploy. Service worker registers only in production builds,
+  and install/offline behaviour needs HTTPS (the deployed site).
+- No push notifications (would need server push keys; out of scope).
+
 ## ⚠️ SECURITY — secrets in git history must be rotated
 
 An old `server/.env` file was committed to this repository's git history.
