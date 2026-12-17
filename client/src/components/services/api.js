@@ -71,6 +71,15 @@ const request = async (endpoint, options = {}) => {
     return data;
   };
 
+  const googleLogin = async (credential) => {
+    const data = await request("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    });
+    if (data.token) localStorage.setItem("token", data.token);
+    return data;
+  };
+
   const getCurrentUser = async () => request("/auth/me");
 
   const resendVerification = async (email) =>
@@ -145,6 +154,7 @@ const request = async (endpoint, options = {}) => {
     request,
     register,
     login,
+    googleLogin,
     getCurrentUser,
     resendVerification,
     forgotPassword,
