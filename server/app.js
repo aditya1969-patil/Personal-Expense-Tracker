@@ -11,48 +11,33 @@ dotenv.config();
 
 const app = express();
 
-// ✅ Get your local IP dynamically (for convenience)
-import os from "os";
-const networkInterfaces = os.networkInterfaces();
-let localIP = "localhost";
-for (const iface of Object.values(networkInterfaces)) {
-  for (const config of iface) {
-    if (config.family === "IPv4" && !config.internal) {
-      localIP = config.address;
-      break;
-    }
-  }
-}
+// Behind Render/Vercel proxy: correct client IP for rate limiting.
+app.set("trust proxy", 1);
 
-// ✅ Allowed Origins (localhost + local IP)
-const allowedOrigins = [
-  "http://localhost:3000",
-  "http://localhost:5173",
-  "http://127.0.0.1:3000",
-  "http://127.0.0.1:5173",
-  `http://${localIP}:5173`,
-];
+// Allowed origins come from FRONTEND_URL (comma-separated for multiple).
+// Localhost is allowed only outside production.
+const envOrigins = (process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+const devOrigins =
+  process.env.NODE_ENV === "production"
+    ? []
+    : [
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+      ];
+const allowedOrigins = [...envOrigins, ...devOrigins];
 
-// ✅ Dynamic & Developer-Friendly CORS Configuration
 app.use(
   cors({
     origin: function (origin, callback) {
-      console.log("🌍 Request Origin:", origin);
-
-      // Allow requests with no origin (mobile, curl, Postman)
-      if (!origin) return callback(null, true);
-
-      // In development, allow all for easier testing
-      if (process.env.NODE_ENV === "development") {
+      if (!origin) return callback(null, true); // curl/Postman/health checks
+      if (allowedOrigins.includes(origin.replace(/\/$/, ""))) {
         return callback(null, true);
       }
-
-      // Check if origin is allowed
-      if (allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-
-      console.log("❌ Blocked by CORS:", origin);
       return callback(new Error("Not allowed by CORS"), false);
     },
     credentials: true,
@@ -72,12 +57,7 @@ app.use("/api/summary", summaryRoutes);
 
 // ✅ Health Check Endpoint
 app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    status: "OK",
-    message: "Server is running",
-    localIP,
-    timestamp: new Date().toISOString(),
-  });
+  res.status(200).json({ status: "ok" });
 });
 
 // ✅ 404 Handler

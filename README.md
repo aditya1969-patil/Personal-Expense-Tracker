@@ -119,3 +119,72 @@ secret that was in it must be treated as compromised and rotated:
 
 Until these are rotated, anyone who cloned the public repository can read
 the old values from git history.
+
+## Deploy (free tier: Vercel + Render + MongoDB Atlas)
+
+Order matters: **database → backend → frontend → wire URLs → redeploy.**
+Secrets go straight into the Render/Vercel dashboards — never into git.
+Use NEW secret values (see SECURITY section above): new Mongo password,
+new JWT secret, new Gmail app password.
+
+### 1. MongoDB Atlas (database)
+1. Create a free **M0** cluster (any region near you, e.g. Mumbai/Singapore).
+2. Database Access → add a database user with a **new strong password**.
+3. Network Access → allow `0.0.0.0/0` (Render free tier has no fixed IP).
+4. Copy the connection string (`mongodb+srv://...`) — this is `MONGO_URI`.
+
+### 2. Render (backend)
+1. New → **Blueprint** → select this repo. Render reads `render.yaml`
+   (service `spendora-api`, root `server`, free plan).
+   Manual alternative: New Web Service, root directory `server`,
+   build `npm install`, start `npm start`.
+2. Fill env vars when prompted:
+
+   | Variable | Value |
+   |---|---|
+   | `NODE_ENV` | `production` |
+   | `MONGO_URI` | Atlas connection string (step 1) |
+   | `JWT_SECRET` | new long random string |
+   | `JWT_EXPIRES_IN` | `7d` |
+   | `EMAIL_SERVICE` | `gmail` |
+   | `EMAIL_USER` | your Gmail address |
+   | `EMAIL_PASS` | **new** Gmail app password |
+   | `FRONTEND_URL` | Vercel URL from step 3 (fill after, then redeploy) |
+   | `BASE_URL` | this Render service URL, e.g. `https://spendora-api.onrender.com` |
+   | `GOOGLE_CLIENT_ID` | OAuth Web client ID (optional, step 4) |
+
+3. Deploy, then open `https://<service>.onrender.com/api/health` —
+   must return `{"status":"ok"}`. (Free tier sleeps when idle; first
+   request after sleep takes ~30-60s. That is normal, not a bug.)
+
+### 3. Vercel (frontend)
+1. Add New Project → import this repo → **Root Directory: `client`**
+   (framework Vite is auto-detected; `client/vercel.json` handles SPA
+   rewrites and PWA cache headers).
+2. Environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `VITE_API_URL` | `https://<service>.onrender.com/api` |
+   | `VITE_GOOGLE_CLIENT_ID` | same client ID as server (optional) |
+
+3. Deploy and copy the production URL, e.g. `https://spendora.vercel.app`.
+
+### 4. Wire the URLs together (do not skip)
+1. Render → set `FRONTEND_URL` = Vercel URL (no trailing slash needed;
+   comma-separate if you add a custom domain) → **redeploy backend**.
+   Without this, the browser blocks API calls (CORS).
+2. Google Cloud Console → your OAuth Web client → Authorized JavaScript
+   origins → add the Vercel URL (keep `http://localhost:5173` for local dev).
+3. If you changed any `VITE_*` var, redeploy the Vercel project too
+   (Vite bakes env vars in at build time).
+
+### 5. Smoke test (in this order)
+- [ ] Open Vercel URL → landing page loads, refresh on `/login` works
+- [ ] Register → verification email arrives → link verifies → login works
+- [ ] Add income + expense → dashboard totals and monthly chart correct
+- [ ] Create a savings goal → add saving → progress updates
+- [ ] Continue with Google → lands on dashboard (if configured)
+- [ ] Phone Chrome → Install App prompt → app installs, opens standalone
+- [ ] Airplane mode → add expense → "Pending sync" → online → syncs once
+- [ ] Forgot password → reset email → new password login works
