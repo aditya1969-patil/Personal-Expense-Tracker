@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Modal, Form, Button, Alert } from "react-bootstrap";
 import apiService from "../services/api";
+import GoogleButton from "./GoogleButton";
 
 const LoginForm = ({ show, handleClose, switchToRegister, onLoginSuccess }) => {
   const [formData, setFormData] = useState({
@@ -126,6 +127,8 @@ const LoginForm = ({ show, handleClose, switchToRegister, onLoginSuccess }) => {
             </Button>
           </div>
         )}
+
+        <GoogleButton onSuccess={onLoginSuccess} />
 
         <Form onSubmit={handleSubmit}>
           <Form.Group className="mb-3">

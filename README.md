@@ -5,7 +5,8 @@ see where the money goes with charts, and save towards goals.
 
 ## What it does
 
-- **Auth** — register with email verification, login (JWT), protected routes
+- **Auth** — register with email verification, login (JWT), Continue with
+  Google, protected routes
 - **Income & expenses** — add, list, edit, delete; categories; date-wise sorting
 - **Dashboard** — total income, total expense, remaining balance, recent
   transactions, monthly/yearly charts
@@ -53,6 +54,33 @@ Copy `server/.env.example` to `server/.env` and set:
 | `EMAIL_USER` | Gmail address used to send verification emails |
 | `EMAIL_PASS` | Gmail **app password** (never your Gmail login password) |
 | `NODE_ENV`, `PORT` | `development`, `5000` |
+| `GOOGLE_CLIENT_ID` | Google OAuth Web client ID (optional, see below) |
+
+## Continue with Google (optional)
+
+Google sign-in works only after you create an OAuth client ID. Until then
+the button stays hidden and the API endpoint returns 503 — nothing breaks.
+No client secret is needed for this flow.
+
+**You (the account owner) need to do this once in Google Cloud Console:**
+
+1. Go to <https://console.cloud.google.com> and create/select a project.
+2. **APIs & Services → OAuth consent screen**: choose **External**, fill in
+   the app name (Spendora) and your email, save. (While the app is in
+   "Testing" mode, add your own Google account under **Test users**.)
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**,
+   application type **Web application**.
+4. Under **Authorized JavaScript origins** add every origin the site runs on:
+   - `http://localhost:5173` (local development)
+   - your production frontend URL (e.g. `https://your-app.vercel.app`)
+   No redirect URI is needed for this button flow.
+5. Copy the generated **Client ID** (it ends in
+   `.apps.googleusercontent.com`) into **both** places:
+   - `server/.env` → `GOOGLE_CLIENT_ID=<client id>`
+   - `client/.env` → `VITE_GOOGLE_CLIENT_ID=<client id>`
+     (see `client/.env.example`; rebuild/redeploy the client after changing)
+6. Restart the server. The **Continue with Google** button now appears on
+   the Login and Register dialogs.
 
 ## ⚠️ SECURITY — secrets in git history must be rotated
 

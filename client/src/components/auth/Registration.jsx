@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { Modal, Form, Button, Alert } from "react-bootstrap";
-import apiService from "../services/api.js"; 
+import apiService from "../services/api.js";
+import GoogleButton from "./GoogleButton";
 
-const Registration = ({ show, handleClose, switchToLogin }) => {
+const Registration = ({ show, handleClose, switchToLogin, onLoginSuccess }) => {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -130,6 +131,8 @@ const Registration = ({ show, handleClose, switchToLogin }) => {
       <Modal.Body>
         {serverError && <Alert variant="danger">{serverError}</Alert>}
         {successMessage && <Alert variant="success">{successMessage}</Alert>}
+
+        <GoogleButton onSuccess={onLoginSuccess} text="signup_with" />
 
         <Form onSubmit={handleSubmit}>
           <Form.Group className="mb-3">

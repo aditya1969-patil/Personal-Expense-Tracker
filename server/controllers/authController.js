@@ -2,6 +2,7 @@ import User from "../models/Users.js";
 import jwt from "jsonwebtoken";
 import { sendVerificationEmail, sendPasswordResetEmail } from "../utils/sendEmail.js";
 import { hashToken, isExpired } from "../utils/tokens.js";
+import { verifyGoogleIdToken, isGoogleConfigured } from "../utils/googleAuth.js";
 
 const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
 const frontendURL = () => process.env.FRONTEND_URL || "http://localhost:5173";
@@ -15,7 +16,7 @@ const sendTokenResponse = (user, statusCode, res) => {
   res.status(statusCode).json({
     success: true,
     token: generateToken(user._id),
-    user: { id: user._id, name: user.name, email: user.email, phone: user.phone },
+    user: { id: user._id, name: user.name, email: user.email, phone: user.phone, avatar: user.avatar },
     message: "Login successful",
   });
 };
@@ -112,6 +113,12 @@ export const loginUser = async (req, res) => {
       return res.status(400).json({ success: false, message: "Email and password are required" });
 
     const user = await User.findOne({ email });
+    if (user && !user.password && user.googleId)
+      return res.status(401).json({
+        success: false,
+        code: "GOOGLE_ONLY_ACCOUNT",
+        message: "This account uses Google sign-in. Please use Continue with Google.",
+      });
     if (!user || !(await user.comparePassword(password)))
       return res.status(401).json({ success: false, message: "Invalid email or password" });
 
@@ -126,6 +133,66 @@ export const loginUser = async (req, res) => {
   } catch (error) {
     console.error("Login Error:", error.message);
     res.status(500).json({ success: false, message: "Server error during login" });
+  }
+};
+
+// Continue with Google: verify the ID token, then find-or-create the user.
+// Match by googleId first, then by (Google-verified) email — linking the
+// googleId to an existing account — otherwise create a verified account
+// with no password. Issues the same JWT as password login.
+export const googleLogin = async (req, res) => {
+  try {
+    if (!isGoogleConfigured())
+      return res.status(503).json({
+        success: false,
+        message: "Google sign-in is not configured on the server.",
+      });
+    const credential = req.body?.credential;
+    if (!credential)
+      return res.status(400).json({ success: false, message: "Google credential is required." });
+
+    let payload;
+    try {
+      payload = await verifyGoogleIdToken(credential);
+    } catch {
+      return res.status(401).json({ success: false, message: "Invalid Google sign-in. Please try again." });
+    }
+    const email = normalizeEmail(payload?.email);
+    if (!payload?.sub || !email)
+      return res.status(401).json({ success: false, message: "Invalid Google sign-in. Please try again." });
+    if (payload.email_verified !== true && payload.email_verified !== "true")
+      return res.status(401).json({
+        success: false,
+        message: "Your Google email is not verified. Please verify it with Google first.",
+      });
+
+    let user = await User.findOne({ googleId: payload.sub });
+    if (!user) {
+      user = await User.findOne({ email });
+      if (user) {
+        // Existing account: link Google. Google verified the email, so the
+        // account counts as verified too.
+        user.googleId = payload.sub;
+        user.isVerified = true;
+        if (!user.avatar && payload.picture) user.avatar = payload.picture;
+        await user.save();
+      } else {
+        user = new User({
+          name: payload.name || email.split("@")[0],
+          email,
+          googleId: payload.sub,
+          avatar: payload.picture || undefined,
+          isVerified: true,
+        });
+        await user.save();
+      }
+    }
+    sendTokenResponse(user, 200, res);
+  } catch (error) {
+    if (error.code === 11000)
+      return res.status(409).json({ success: false, message: "Account conflict. Please log in with email and password." });
+    console.error("Google Login Error:", error.message);
+    res.status(500).json({ success: false, message: "Server error during Google sign-in." });
   }
 };
 

@@ -155,6 +155,7 @@ const HomePage = () => {
         handleClose={closeModal}
         switchToLogin={switchToLogin}
         onRegistrationSuccess={handleRegistrationSuccess}
+        onLoginSuccess={handleLoginSuccess}
       />
 
       <LoginForm

@@ -135,3 +135,75 @@ test("rate limiter returns 429 after max attempts", async () => {
   assert.equal(third.code, 429);
   assert.equal(third.body.message, "slow down");
 });
+
+// ---- Continue with Google (PR3) ----
+// Token verification is mocked: the fake verifier maps credential strings to
+// payloads and throws for anything else (bad signature / wrong audience).
+const { setGoogleVerifierForTests } = await import("../utils/googleAuth.js");
+const googlePayloads = {
+  "cred-new": { sub: "g-100", email: "New@Gmail.com", email_verified: true, name: "New User", picture: "https://example.com/a.png" },
+  "cred-existing-email": { sub: "g-200", email: "user@example.com", email_verified: true, name: "Test" },
+  "cred-unverified": { sub: "g-300", email: "unv@gmail.com", email_verified: false, name: "Unv" },
+};
+setGoogleVerifierForTests(async (credential) => {
+  const payload = googlePayloads[credential];
+  if (!payload) throw new Error("invalid token / wrong audience");
+  return payload;
+});
+
+test("google endpoint returns clean 503 when GOOGLE_CLIENT_ID is unset", async () => {
+  delete process.env.GOOGLE_CLIENT_ID;
+  const r = await post("/api/auth/google", { credential: "cred-new" });
+  assert.equal(r.status, 503);
+  assert.match(r.data.message, /not configured/);
+  process.env.GOOGLE_CLIENT_ID = "test-client-id.apps.googleusercontent.com";
+});
+
+test("google sign-in creates a new verified user with no password", async () => {
+  const r = await post("/api/auth/google", { credential: "cred-new" });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.token);
+  const user = store.find((u) => u.email === "new@gmail.com");
+  assert.ok(user, "email normalized");
+  assert.equal(user.googleId, "g-100");
+  assert.equal(user.isVerified, true);
+  assert.equal(user.password, undefined);
+  assert.equal(user.avatar, "https://example.com/a.png");
+});
+
+test("google sign-in again matches by googleId (no duplicate user)", async () => {
+  const before = store.filter((u) => u.email === "new@gmail.com").length;
+  const r = await post("/api/auth/google", { credential: "cred-new" });
+  assert.equal(r.status, 200);
+  assert.equal(store.filter((u) => u.email === "new@gmail.com").length, before);
+});
+
+test("google sign-in links googleId to existing email account", async () => {
+  const r = await post("/api/auth/google", { credential: "cred-existing-email" });
+  assert.equal(r.status, 200);
+  const user = store.find((u) => u.email === "user@example.com");
+  assert.equal(user.googleId, "g-200");
+  assert.equal(user.isVerified, true);
+  assert.ok(user.password, "existing password kept");
+});
+
+test("google sign-in rejects unverified Google email", async () => {
+  const r = await post("/api/auth/google", { credential: "cred-unverified" });
+  assert.equal(r.status, 401);
+  assert.match(r.data.message, /not verified/);
+  assert.equal(store.find((u) => u.email === "unv@gmail.com"), undefined);
+});
+
+test("google sign-in rejects invalid token / wrong audience", async () => {
+  const r = await post("/api/auth/google", { credential: "cred-forged" });
+  assert.equal(r.status, 401);
+  const missing = await post("/api/auth/google", {});
+  assert.equal(missing.status, 400);
+});
+
+test("google-only account gets a clear message on password login", async () => {
+  const r = await post("/api/auth/login", { email: "new@gmail.com", password: "Whatever123" });
+  assert.equal(r.status, 401);
+  assert.equal(r.data.code, "GOOGLE_ONLY_ACCOUNT");
+  assert.match(r.data.message, /Continue with Google/);
+});
