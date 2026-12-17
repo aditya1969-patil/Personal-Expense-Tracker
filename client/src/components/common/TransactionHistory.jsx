@@ -24,15 +24,25 @@ import apiService from "../services/api.js";
 import AddIncome from "./AddIncome.jsx";
 import AddExpence from "./AddExpence.jsx";
 import styles from "./TrancactionHistory.module.css";
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+  dateInputIST,
+  formatDateIST,
+  formatMoney,
+} from "../../utils/format";
 
 const ITEMS_PER_PAGE = 5;
+
+const displayCategory = (t) =>
+  t.category === "Other" && t.customCategory ? t.customCategory : t.category || "-";
 
 const COLUMN_DEFINITIONS = Object.freeze([
   {
     key: "date",
     label: "Date",
     renderHeader: () => "Date",
-    renderCell: (t) => new Date(t.transactionDate).toLocaleDateString(),
+    renderCell: (t) => formatDateIST(t.transactionDate),
     sortableField: "transactionDate",
   },
   {
@@ -45,7 +55,7 @@ const COLUMN_DEFINITIONS = Object.freeze([
     key: "category",
     label: "Category",
     renderHeader: () => "Category",
-    renderCell: (t) => t.category || "-",
+    renderCell: (t) => displayCategory(t),
   },
   {
     key: "type",
@@ -68,19 +78,24 @@ const COLUMN_DEFINITIONS = Object.freeze([
           t.type === "income" ? "text-success" : "text-danger"
         } fw-bold`}
       >
-        {t.type === "income" ? "+" : "-"}₹{Number(t.amount).toLocaleString()}
+        {t.type === "income" ? "+" : "-"}{formatMoney(t.amount)}
       </div>
     ),
     sortableField: "amount",
   },
   {
     key: "actions",
-    label: "Edit",
-    renderHeader: () => "Edit",
-    renderCell: (t, onEditClick) => (
-      <Button size="sm" variant="primary" onClick={() => onEditClick(t)}>
-        Edit
-      </Button>
+    label: "Actions",
+    renderHeader: () => "Actions",
+    renderCell: (t, onEditClick, onDeleteClick) => (
+      <div className="d-flex gap-1">
+        <Button size="sm" variant="primary" onClick={() => onEditClick(t)}>
+          Edit
+        </Button>
+        <Button size="sm" variant="outline-danger" onClick={() => onDeleteClick(t)}>
+          Delete
+        </Button>
+      </div>
     ),
   },
 ]);
@@ -92,6 +107,7 @@ const TransactionHistory = () => {
   const [sortBy, setSortBy] = useState("transactionDate");
   const [sortOrder, setSortOrder] = useState("desc");
   const [filterType, setFilterType] = useState("all");
+  const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [visibleColumns, setVisibleColumns] = useState({
     date: true,
@@ -104,49 +120,45 @@ const TransactionHistory = () => {
   const [editData, setEditData] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState("");
 
   const navigate = useNavigate();
 
   const fetchTransactions = useCallback(async () => {
-    const controller = new AbortController();
     try {
       setLoading(true);
       setError("");
       const [incomesRes, expensesRes] = await Promise.all([
-        apiService.getIncomes({ signal: controller.signal }),
-        apiService.getExpenses({ signal: controller.signal }),
+        apiService.getIncomes(),
+        apiService.getExpenses(),
       ]);
-      setTransactions([...incomesRes.data, ...expensesRes.data]);
-    } catch (err) {
-      if (err.name !== "AbortError") setError("Failed to load transactions.");
+      if (!incomesRes.success || !expensesRes.success) {
+        setError(
+          incomesRes.message || expensesRes.message || "Failed to load transactions."
+        );
+        return;
+      }
+      setTransactions([
+        ...(incomesRes.data || []).map((t) => ({ ...t, type: "income" })),
+        ...(expensesRes.data || []).map((t) => ({ ...t, type: "expense" })),
+      ]);
+    } catch {
+      setError("Failed to load transactions.");
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // Single effect: check login, then fetch once (was fetching twice on mount).
   useEffect(() => {
-    const controller = new AbortController();
-    fetchTransactions();
-    return () => controller.abort();
-  }, [fetchTransactions]);
-
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) {
+    if (!localStorage.getItem("token")) {
       navigate("/login");
       return;
     }
-    const controller = new AbortController();
     fetchTransactions();
-    return () => controller.abort();
   }, [navigate, fetchTransactions]);
 
-  const handleIncomeAdded = useCallback(async () => {
-    await fetchTransactions();
-    setCurrentPage(1);
-  }, [fetchTransactions]);
-
-  const handleExpenseAdded = useCallback(async () => {
+  const handleAdded = useCallback(async () => {
     await fetchTransactions();
     setCurrentPage(1);
   }, [fetchTransactions]);
@@ -167,25 +179,70 @@ const TransactionHistory = () => {
 
   const onEditClick = useCallback((transaction) => {
     setEditData({ ...transaction });
+    setEditError("");
     setShowEditModal(true);
+  }, []);
+
+  const onDeleteClick = useCallback(async (transaction) => {
+    const label = `${transaction.description || "this transaction"} (${formatMoney(transaction.amount)})`;
+    if (!window.confirm(`Delete ${label}?`)) return;
+    const result =
+      transaction.type === "income"
+        ? await apiService.deleteIncome(transaction._id)
+        : await apiService.deleteExpense(transaction._id);
+    if (!result.success) {
+      setError(result.message || "Delete failed. Please try again.");
+      return;
+    }
+    setTransactions((prev) => prev.filter((t) => t._id !== transaction._id));
   }, []);
 
   const handleSaveEdit = useCallback(async () => {
     if (!editData) return;
+    if (Number(editData.amount) <= 0) {
+      setEditError("Amount must be greater than 0.");
+      return;
+    }
+    if (
+      editData.type === "expense" &&
+      editData.category === "Other" &&
+      !String(editData.customCategory || "").trim()
+    ) {
+      setEditError("Please enter your custom category.");
+      return;
+    }
     setSaving(true);
+    setEditError("");
     try {
-      if (editData.type === "income") {
-        await apiService.updateIncome(editData._id, editData);
-      } else {
-        await apiService.updateExpense(editData._id, editData);
+      // Type is fixed (income stays income, expense stays expense) — the old
+      // modal let you switch type but the server ignored it, so the UI lied.
+      const payload = {
+        amount: parseFloat(editData.amount),
+        description: editData.description,
+        category: editData.category,
+        customCategory:
+          editData.type === "expense" && editData.category === "Other"
+            ? editData.customCategory
+            : undefined,
+        transactionDate: editData.transactionDate,
+      };
+      const result =
+        editData.type === "income"
+          ? await apiService.updateIncome(editData._id, payload)
+          : await apiService.updateExpense(editData._id, payload);
+
+      if (!result.success) {
+        setEditError(result.message || "Update failed. Please try again.");
+        return;
       }
+      const saved = { ...result.data, type: editData.type };
       setTransactions((prev) =>
-        prev.map((t) => (t._id === editData._id ? { ...editData } : t))
+        prev.map((t) => (t._id === editData._id ? saved : t))
       );
       setShowEditModal(false);
       setEditData(null);
     } catch (err) {
-      alert("Update failed. Please try again.");
+      setEditError(err.message || "Update failed. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -198,34 +255,47 @@ const TransactionHistory = () => {
   );
 
   const deferredTransactions = useDeferredValue(transactions);
+  const deferredSearch = useDeferredValue(search);
 
   const filteredSortedTransactions = useMemo(() => {
     let data = deferredTransactions;
     if (filterType !== "all") {
       data = data.filter((t) => t.type === filterType);
     }
+    const query = deferredSearch.trim().toLowerCase();
+    if (query) {
+      data = data.filter((t) =>
+        [t.description, displayCategory(t), t.category]
+          .filter(Boolean)
+          .some((field) => field.toLowerCase().includes(query))
+      );
+    }
 
-    return data.sort((a, b) => {
-      let valA = sortBy === "amount" ? Number(a.amount) : a[sortBy] || "";
-      let valB = sortBy === "amount" ? Number(b.amount) : b[sortBy] || "";
-
-      if (typeof valA === "string" && typeof valB === "string") {
-        const cmp = valA.localeCompare(valB);
-        return sortOrder === "asc" ? cmp : -cmp;
+    // Copy before sorting — never mutate state in place.
+    return [...data].sort((a, b) => {
+      if (sortBy === "amount") {
+        return sortOrder === "asc"
+          ? Number(a.amount) - Number(b.amount)
+          : Number(b.amount) - Number(a.amount);
       }
-
-      return sortOrder === "asc" ? valA - valB : valB - valA;
+      if (sortBy === "transactionDate") {
+        const diff = new Date(a.transactionDate) - new Date(b.transactionDate);
+        return sortOrder === "asc" ? diff : -diff;
+      }
+      const cmp = String(a[sortBy] || "").localeCompare(String(b[sortBy] || ""));
+      return sortOrder === "asc" ? cmp : -cmp;
     });
-  }, [deferredTransactions, filterType, sortBy, sortOrder]);
+  }, [deferredTransactions, deferredSearch, filterType, sortBy, sortOrder]);
 
   const paginationData = useMemo(() => {
     const totalPages = Math.max(
       1,
       Math.ceil(filteredSortedTransactions.length / ITEMS_PER_PAGE)
     );
+    const page = Math.min(currentPage, totalPages);
     const currentData = filteredSortedTransactions.slice(
-      (currentPage - 1) * ITEMS_PER_PAGE,
-      currentPage * ITEMS_PER_PAGE
+      (page - 1) * ITEMS_PER_PAGE,
+      page * ITEMS_PER_PAGE
     );
     return { totalPages, currentData };
   }, [filteredSortedTransactions, currentPage]);
@@ -250,8 +320,8 @@ const TransactionHistory = () => {
       <Row className="justify-content-end mb-4">
         <Col xs={12} lg={4} className="text-lg-end text-start mt-2 mt-lg-0">
           <div className="d-flex flex-row justify-content-between justify-content-lg-end gap-2">
-            <AddIncome onIncomeAdded={handleIncomeAdded} />
-            <AddExpence onExpenseAdded={handleExpenseAdded} />
+            <AddIncome onIncomeAdded={handleAdded} />
+            <AddExpence onExpenseAdded={handleAdded} />
           </div>
         </Col>
       </Row>
@@ -260,6 +330,11 @@ const TransactionHistory = () => {
         sortBy={sortBy}
         sortOrder={sortOrder}
         filterType={filterType}
+        search={search}
+        setSearch={(value) => {
+          setSearch(value);
+          setCurrentPage(1);
+        }}
         toggleSort={toggleSort}
         setFilterType={setFilterType}
         setCurrentPage={setCurrentPage}
@@ -272,6 +347,7 @@ const TransactionHistory = () => {
         data={paginationData.currentData}
         visibleColumns={visibleColumns}
         onEditClick={onEditClick}
+        onDeleteClick={onDeleteClick}
       />
 
       {paginationData.totalPages > 1 && (
@@ -286,6 +362,7 @@ const TransactionHistory = () => {
         show={showEditModal}
         editData={editData}
         saving={saving}
+        error={editError}
         onHide={() => setShowEditModal(false)}
         setEditData={setEditData}
         onSave={handleSaveEdit}
@@ -296,9 +373,9 @@ const TransactionHistory = () => {
 
 const Controls = React.memo(
   ({
-    sortBy,
-    sortOrder,
     filterType,
+    search,
+    setSearch,
     toggleSort,
     setFilterType,
     setCurrentPage,
@@ -307,12 +384,20 @@ const Controls = React.memo(
     sortIcon,
   }) => (
     <div className="d-flex flex-wrap justify-content-between justify-content-lg-evenly align-items-center mb-3 gap-2">
+      <Form.Control
+        type="search"
+        placeholder="Search description or category..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        style={{ maxWidth: "260px" }}
+        aria-label="Search transactions"
+      />
       <ButtonGroup>
         {["transactionDate", "type", "amount"].map((field) => (
           <Button
             key={field}
             size="sm"
-            variant={sortBy === field ? "primary" : "outline-primary"}
+            variant="outline-primary"
             onClick={() => toggleSort(field)}
           >
             {field === "transactionDate" ? "Date" : field.charAt(0).toUpperCase() + field.slice(1)}{" "}
@@ -359,7 +444,7 @@ const Controls = React.memo(
   )
 );
 
-const TransactionsTable = React.memo(({ data, visibleColumns, onEditClick }) => (
+const TransactionsTable = React.memo(({ data, visibleColumns, onEditClick, onDeleteClick }) => (
   <div className="table-responsive col-12">
     <Table striped bordered hover variant="dark" className="mb-0">
       <thead>
@@ -379,7 +464,7 @@ const TransactionsTable = React.memo(({ data, visibleColumns, onEditClick }) => 
                   visibleColumns[col.key] && (
                     <td key={col.key}>
                       {col.key === "actions"
-                        ? col.renderCell(t, onEditClick)
+                        ? col.renderCell(t, onEditClick, onDeleteClick)
                         : col.renderCell(t)}
                     </td>
                   )
@@ -422,12 +507,15 @@ const PaginationControls = React.memo(({ currentPage, totalPages, setCurrentPage
   </div>
 ));
 
-const EditModal = React.memo(({ show, editData, saving, onHide, setEditData, onSave }) => (
+const EditModal = React.memo(({ show, editData, saving, error, onHide, setEditData, onSave }) => (
   <Modal show={show} onHide={onHide} centered>
     <Modal.Header closeButton>
       <Modal.Title>Edit Transaction</Modal.Title>
     </Modal.Header>
-    <Modal.Body>{editData ? <EditForm editData={editData} setEditData={setEditData} /> : "Loading..."}</Modal.Body>
+    <Modal.Body>
+      {error && <Alert variant="danger">{error}</Alert>}
+      {editData ? <EditForm editData={editData} setEditData={setEditData} /> : "Loading..."}
+    </Modal.Body>
     <Modal.Footer>
       <Button variant="secondary" onClick={onHide} disabled={saving}>
         Cancel
@@ -439,61 +527,73 @@ const EditModal = React.memo(({ show, editData, saving, onHide, setEditData, onS
   </Modal>
 ));
 
-const EditForm = React.memo(({ editData, setEditData }) => (
-  <Form>
-    <Form.Group className="mb-2" controlId="editDescription">
-      <Form.Label>Description</Form.Label>
-      <Form.Control
-        value={editData.description || ""}
-        onChange={(e) => setEditData((prev) => ({ ...prev, description: e.target.value }))}
-      />
-    </Form.Group>
-    <Row className="g-2">
-      <Col xs={6}>
-        <Form.Group controlId="editAmount">
-          <Form.Label>Amount</Form.Label>
+const EditForm = React.memo(({ editData, setEditData }) => {
+  const categories =
+    editData.type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  return (
+    <Form>
+      <Form.Group className="mb-2" controlId="editDescription">
+        <Form.Label>Description</Form.Label>
+        <Form.Control
+          value={editData.description || ""}
+          onChange={(e) => setEditData((prev) => ({ ...prev, description: e.target.value }))}
+        />
+      </Form.Group>
+      <Row className="g-2">
+        <Col xs={6}>
+          <Form.Group controlId="editAmount">
+            <Form.Label>Amount</Form.Label>
+            <Form.Control
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={editData.amount}
+              onChange={(e) => setEditData((prev) => ({ ...prev, amount: e.target.value }))}
+            />
+          </Form.Group>
+        </Col>
+        <Col xs={6}>
+          <Form.Group controlId="editType">
+            <Form.Label>Type</Form.Label>
+            {/* Type cannot be switched here; delete and re-add to change it. */}
+            <Form.Control value={editData.type} disabled readOnly />
+          </Form.Group>
+        </Col>
+      </Row>
+      <Form.Group className="mt-2" controlId="editCategory">
+        <Form.Label>Category</Form.Label>
+        <Form.Select
+          value={editData.category || ""}
+          onChange={(e) => setEditData((prev) => ({ ...prev, category: e.target.value }))}
+        >
+          {categories.map((cat) => (
+            <option key={cat} value={cat}>{cat}</option>
+          ))}
+        </Form.Select>
+      </Form.Group>
+      {editData.type === "expense" && editData.category === "Other" && (
+        <Form.Group className="mt-2" controlId="editCustomCategory">
+          <Form.Label>Custom Category</Form.Label>
           <Form.Control
-            type="number"
-            value={editData.amount}
-            onChange={(e) => setEditData((prev) => ({ ...prev, amount: e.target.value }))}
+            value={editData.customCategory || ""}
+            onChange={(e) =>
+              setEditData((prev) => ({ ...prev, customCategory: e.target.value }))
+            }
           />
         </Form.Group>
-      </Col>
-      <Col xs={6}>
-        <Form.Group controlId="editType">
-          <Form.Label>Type</Form.Label>
-          <Form.Select
-            value={editData.type}
-            onChange={(e) => setEditData((prev) => ({ ...prev, type: e.target.value }))}
-          >
-            <option value="income">income</option>
-            <option value="expense">expense</option>
-          </Form.Select>
-        </Form.Group>
-      </Col>
-    </Row>
-    <Form.Group className="mt-2" controlId="editCategory">
-      <Form.Label>Category</Form.Label>
-      <Form.Control
-        value={editData.category || ""}
-        onChange={(e) => setEditData((prev) => ({ ...prev, category: e.target.value }))}
-      />
-    </Form.Group>
-    <Form.Group className="mt-2" controlId="editDate">
-      <Form.Label>Date</Form.Label>
-      <Form.Control
-        type="date"
-        value={
-          editData.transactionDate
-            ? new Date(editData.transactionDate).toISOString().slice(0, 10)
-            : ""
-        }
-        onChange={(e) =>
-          setEditData((prev) => ({ ...prev, transactionDate: e.target.value }))
-        }
-      />
-    </Form.Group>
-  </Form>
-));
+      )}
+      <Form.Group className="mt-2" controlId="editDate">
+        <Form.Label>Date</Form.Label>
+        <Form.Control
+          type="date"
+          value={dateInputIST(editData.transactionDate)}
+          onChange={(e) =>
+            setEditData((prev) => ({ ...prev, transactionDate: e.target.value }))
+          }
+        />
+      </Form.Group>
+    </Form>
+  );
+});
 
 export default TransactionHistory;

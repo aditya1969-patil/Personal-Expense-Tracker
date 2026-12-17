@@ -65,7 +65,7 @@ const request = async (endpoint, options = {}) => {
 
     if (data.token) {
       localStorage.setItem("token", data.token);
-      // console.log("Token stored after login:", data.token);
+      if (data.user) localStorage.setItem("user", JSON.stringify(data.user));
     }
 
     return data;
@@ -76,7 +76,10 @@ const request = async (endpoint, options = {}) => {
       method: "POST",
       body: JSON.stringify({ credential }),
     });
-    if (data.token) localStorage.setItem("token", data.token);
+    if (data.token) {
+      localStorage.setItem("token", data.token);
+      if (data.user) localStorage.setItem("user", JSON.stringify(data.user));
+    }
     return data;
   };
 
@@ -93,7 +96,7 @@ const request = async (endpoint, options = {}) => {
 
   const logout = () => {
     localStorage.removeItem("token");
-    // console.log("Token removed on logout");
+    localStorage.removeItem("user");
   };
   const addIncome = async (incomeData) =>
     request("/income", { method: "POST", body: JSON.stringify(incomeData) });
@@ -126,11 +129,17 @@ const request = async (endpoint, options = {}) => {
       body: JSON.stringify({ goalId, amount }),
     });
 
+  const updateGoal = async (id, goalData) =>
+    request(`/goals/${id}`, { method: "PUT", body: JSON.stringify(goalData) });
+
   const deleteGoal = async (id) => request(`/goals/${id}`, { method: "DELETE" });
 
-  const getSummary = async (type) => {
+  const getSummary = async (type, year) => {
     const token = localStorage.getItem("token");
-    const endpoint = type === "monthly" ? "/summary/monthly" : "/summary/yearly";
+    const endpoint =
+      type === "monthly"
+        ? `/summary/monthly${year ? `?year=${year}` : ""}`
+        : "/summary/yearly";
 
     const res = await fetch(`${API_BASE_URL}${endpoint}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -142,7 +151,10 @@ const request = async (endpoint, options = {}) => {
       window.location.href = "/login";
       throw new Error("Session expired. Please log in again.");
     }
-    if (!res.ok) throw new Error("Failed to fetch summary data");
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.message || "Failed to fetch summary data");
+    }
 
     return res.json(); 
   };
@@ -171,6 +183,7 @@ const request = async (endpoint, options = {}) => {
     addGoal,
     getGoals,
     addSavingToGoal,
+    updateGoal,
     deleteGoal,
     getSummary,
     isAuthenticated,

@@ -1,37 +1,61 @@
 import Expense from "../models/Expense.js";
+import { parsePositiveAmount } from "../utils/money.js";
+import { isValidId, parseValidDate, sendValidationError } from "../utils/validate.js";
+
+export const EXPENSE_CATEGORIES = [
+  "Food", "Travel", "Shopping", "Bills", "Entertainment",
+  "Healthcare", "Education", "Transportation", "Utilities", "Other",
+];
+
+// Validate the fields present in body. Returns { error } or { values }.
+const validateExpenseInput = (body, { partial = false } = {}) => {
+  const values = {};
+
+  if (!partial || body.amount !== undefined) {
+    const amount = parsePositiveAmount(body.amount);
+    if (amount === null)
+      return { error: "Amount must be a number greater than 0" };
+    values.amount = amount;
+  }
+  if (!partial || body.category !== undefined) {
+    if (!EXPENSE_CATEGORIES.includes(body.category))
+      return { error: "Please select a valid category" };
+    values.category = body.category;
+    if (body.category === "Other") {
+      const custom = typeof body.customCategory === "string"
+        ? body.customCategory.trim() : "";
+      if (!custom)
+        return { error: "Custom category is required when category is 'Other'" };
+      values.customCategory = custom;
+    } else {
+      values.customCategory = undefined;
+    }
+  } else if (body.customCategory !== undefined) {
+    values.customCategory = body.customCategory;
+  }
+  if (!partial || body.transactionDate !== undefined) {
+    const transactionDate = parseValidDate(body.transactionDate);
+    if (!transactionDate) return { error: "A valid transaction date is required" };
+    values.transactionDate = transactionDate;
+  }
+  if (body.description !== undefined) {
+    values.description =
+      typeof body.description === "string" && body.description.trim()
+        ? body.description.trim()
+        : "No description";
+  } else if (!partial) {
+    values.description = "No description";
+  }
+  return { values };
+};
 
 export const addExpense = async (req, res) => {
   try {
-    const { amount, description, category, customCategory, transactionDate } = req.body;
-
-    // Validation
-    if (!amount || !category || !transactionDate) {
-      return res.status(400).json({
-        success: false,
-        message: "Amount, category, and transaction date are required",
-      });
-    }
-
-    if (amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Amount must be greater than 0",
-      });
-    }
-
-    if (category === "Other" && !customCategory) {
-      return res.status(400).json({
-        success: false,
-        message: "Custom category is required when category is 'Other'",
-      });
-    }
+    const { error, values } = validateExpenseInput(req.body ?? {});
+    if (error) return res.status(400).json({ success: false, message: error });
 
     const expense = await Expense.create({
-      amount: parseFloat(amount),
-      description: description || "No description",
-      category,
-      customCategory: category === "Other" ? customCategory : undefined,
-      transactionDate: new Date(transactionDate),
+      ...values,
       userId: req.user.id,
       userEmail: req.user.email,
     });
@@ -42,21 +66,9 @@ export const addExpense = async (req, res) => {
       data: expense,
     });
   } catch (error) {
+    if (sendValidationError(res, error)) return;
     console.error("Add Expense Error:", error);
-
-    if (error.name === "ValidationError") {
-      const messages = Object.values(error.errors).map((err) => err.message);
-      return res.status(400).json({
-        success: false,
-        message: messages.join(", "),
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to add expense",
-      error: process.env.NODE_ENV === "development" ? error.message : undefined,
-    });
+    res.status(500).json({ success: false, message: "Failed to add expense" });
   }
 };
 
@@ -72,35 +84,29 @@ export const getExpenses = async (req, res) => {
     });
   } catch (error) {
     console.error("Get Expenses Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch expenses",
-    });
+    res.status(500).json({ success: false, message: "Failed to fetch expenses" });
   }
 };
 
-
-// ✅ Update Expense
 export const updateExpense = async (req, res) => {
   try {
     const { id } = req.params;
-    const { amount, description, category, customCategory, transactionDate } = req.body;
+    if (!isValidId(id))
+      return res.status(400).json({ success: false, message: "Invalid expense id" });
+
+    const { error, values } = validateExpenseInput(req.body ?? {}, { partial: true });
+    if (error) return res.status(400).json({ success: false, message: error });
+    if (Object.keys(values).length === 0)
+      return res.status(400).json({ success: false, message: "Nothing to update" });
 
     const expense = await Expense.findOneAndUpdate(
       { _id: id, userId: req.user.id },
-      {
-        amount: parseFloat(amount),
-        description,
-        category,
-        customCategory,
-        transactionDate: new Date(transactionDate),
-      },
-      { new: true }
+      values,
+      { new: true, runValidators: true }
     );
 
-    if (!expense) {
+    if (!expense)
       return res.status(404).json({ success: false, message: "Expense not found" });
-    }
 
     res.status(200).json({
       success: true,
@@ -108,33 +114,26 @@ export const updateExpense = async (req, res) => {
       data: expense,
     });
   } catch (error) {
+    if (sendValidationError(res, error)) return;
     console.error("Update Expense Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to update expense",
-    });
+    res.status(500).json({ success: false, message: "Failed to update expense" });
   }
 };
 
-// ✅ Delete Expense
 export const deleteExpense = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidId(id))
+      return res.status(400).json({ success: false, message: "Invalid expense id" });
 
     const expense = await Expense.findOneAndDelete({ _id: id, userId: req.user.id });
-    if (!expense) {
+    if (!expense)
       return res.status(404).json({ success: false, message: "Expense not found" });
-    }
 
-    res.status(200).json({
-      success: true,
-      message: "Expense deleted successfully",
-    });
+    res.status(200).json({ success: true, message: "Expense deleted successfully" });
   } catch (error) {
+    if (sendValidationError(res, error)) return;
     console.error("Delete Expense Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete expense",
-    });
+    res.status(500).json({ success: false, message: "Failed to delete expense" });
   }
 };

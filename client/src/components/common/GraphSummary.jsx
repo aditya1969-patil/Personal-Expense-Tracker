@@ -13,6 +13,7 @@ import {
 } from 'chart.js';
 import { Bar, Line } from 'react-chartjs-2';
 import apiService from "../services/api.js";
+import { currentYearIST, formatMoney } from "../../utils/format";
 
 ChartJS.register(
   CategoryScale,
@@ -26,32 +27,46 @@ ChartJS.register(
   Filler
 );
 
+const monthNames = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+];
+
 const GraphSummary = () => {
   const [chartType, setChartType] = useState("monthly-expense-bar");
+  const [year, setYear] = useState(currentYearIST());
   const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const chartRef = useRef();
-  const monthNames = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-  ];
   useEffect(() => {
     const fetchData = async () => {
       const type = chartType.includes("monthly") ? "monthly" : "yearly";
-      const summaryData = await apiService.getSummary(type);
+      setLoading(true);
+      setError("");
+      try {
+        const summaryData = await apiService.getSummary(type, year);
 
-      const formattedData = summaryData.map((item) => ({
-        label:
-          type === "monthly"
-            ? monthNames[item._id - 1] || "Unknown"
-            : item._id.toString(),
-        income: item.totalIncome || 0,
-        expense: item.totalExpense || 0,
-      }));
+        const formattedData = summaryData.map((item) => ({
+          label:
+            type === "monthly"
+              ? `${monthNames[item._id - 1] || "Unknown"} ${item.year || year}`
+              : item._id.toString(),
+          income: item.totalIncome || 0,
+          expense: item.totalExpense || 0,
+        }));
 
-      setData(formattedData);
+        setData(formattedData);
+      } catch (err) {
+        // Error state, not a stuck "Loading chart data...".
+        setData([]);
+        setError(err.message || "Failed to load chart data. Please try again.");
+      } finally {
+        setLoading(false);
+      }
     };
     fetchData();
-  }, [chartType]);
+  }, [chartType, year]);
 
   const getTooltipOptions = () => {
     return {
@@ -75,7 +90,7 @@ const GraphSummary = () => {
         label: (context) => {
           const label = context.dataset.label || '';
           const value = context.parsed.y;
-          return `${label}: ₹${value.toLocaleString()}`;
+          return `${label}: ${formatMoney(value)}`;
         },
         labelColor: (context) => {
           return {
@@ -165,8 +180,6 @@ const GraphSummary = () => {
   };
 
   const getChartOptions = () => {
-    const isBarChart = chartType.includes("bar");
-
     return {
       responsive: true,
       maintainAspectRatio: false,
@@ -225,7 +238,7 @@ const GraphSummary = () => {
               size: 11
             },
             callback: function(value) {
-              return '₹' + value.toLocaleString();
+              return formatMoney(value);
             }
           }
         }
@@ -262,17 +275,20 @@ const GraphSummary = () => {
   const renderChart = () => {
     const isBarChart = chartType.includes("bar");
 
-    if (data.length === 0) {
+    if (loading || error || data.length === 0) {
       return (
-        <div style={{ 
-          color: '#fff', 
-          textAlign: 'center', 
-          height: '400px', 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center' 
+        <div style={{
+          color: error ? '#ff8787' : '#fff',
+          textAlign: 'center',
+          height: '400px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '0 20px'
         }}>
-          Loading chart data...
+          {loading
+            ? "Loading chart data..."
+            : error || "No data yet. Add income or expense to see the chart."}
         </div>
       );
     }
@@ -334,6 +350,28 @@ const GraphSummary = () => {
           <option value="monthly-income-line">Monthly Income vs Expense (Line)</option>
           <option value="yearly-income-line">Yearly Income vs Expense (Line)</option>
         </select>
+        {chartType.includes("monthly") && (
+          <select
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+            aria-label="Year"
+            style={{
+              padding: "10px 15px",
+              borderRadius: "8px",
+              backgroundColor: "#1a2b3c",
+              color: "#fff",
+              border: "1px solid #333",
+              marginBottom: "30px",
+              marginLeft: "10px",
+              fontSize: "14px",
+              cursor: "pointer"
+            }}
+          >
+            {Array.from({ length: 6 }, (_, i) => currentYearIST() - i).map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        )}
 
         {renderChart()}
       </div>

@@ -1,29 +1,50 @@
 import Income from "../models/Income.js";
+import { parsePositiveAmount } from "../utils/money.js";
+import { isValidId, parseValidDate, sendValidationError } from "../utils/validate.js";
+
+export const INCOME_CATEGORIES = [
+  "Salary", "Bonus", "Freelance", "Investment", "Gift", "General",
+];
+
+const validateIncomeInput = (body, { partial = false } = {}) => {
+  const values = {};
+
+  if (!partial || body.amount !== undefined) {
+    const amount = parsePositiveAmount(body.amount);
+    if (amount === null)
+      return { error: "Amount must be a number greater than 0" };
+    values.amount = amount;
+  }
+  if (body.category !== undefined) {
+    if (!INCOME_CATEGORIES.includes(body.category))
+      return { error: "Please select a valid category" };
+    values.category = body.category;
+  } else if (!partial) {
+    values.category = "General";
+  }
+  if (!partial || body.transactionDate !== undefined) {
+    const transactionDate = parseValidDate(body.transactionDate);
+    if (!transactionDate) return { error: "A valid transaction date is required" };
+    values.transactionDate = transactionDate;
+  }
+  if (body.description !== undefined) {
+    values.description =
+      typeof body.description === "string" && body.description.trim()
+        ? body.description.trim()
+        : "No description";
+  } else if (!partial) {
+    values.description = "No description";
+  }
+  return { values };
+};
 
 export const addIncome = async (req, res) => {
   try {
-    const { amount, description, transactionDate, category } = req.body;
-
-    // Validation
-    if (!amount || !transactionDate) {
-      return res.status(400).json({
-        success: false,
-        message: "Amount and transaction date are required",
-      });
-    }
-
-    if (amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Amount must be greater than 0",
-      });
-    }
+    const { error, values } = validateIncomeInput(req.body ?? {});
+    if (error) return res.status(400).json({ success: false, message: error });
 
     const income = await Income.create({
-      amount: parseFloat(amount),
-      description: description || "No description",
-      transactionDate: new Date(transactionDate),
-      category: category || "General",
+      ...values,
       userId: req.user.id,
       userEmail: req.user.email,
     });
@@ -34,21 +55,9 @@ export const addIncome = async (req, res) => {
       data: income,
     });
   } catch (error) {
+    if (sendValidationError(res, error)) return;
     console.error("Add Income Error:", error);
-
-    if (error.name === "ValidationError") {
-      const messages = Object.values(error.errors).map((err) => err.message);
-      return res.status(400).json({
-        success: false,
-        message: messages.join(", "),
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to add income",
-      error: process.env.NODE_ENV === "development" ? error.message : undefined,
-    });
+    res.status(500).json({ success: false, message: "Failed to add income" });
   }
 };
 
@@ -64,33 +73,29 @@ export const getIncomes = async (req, res) => {
     });
   } catch (error) {
     console.error("Get Incomes Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch incomes",
-    });
+    res.status(500).json({ success: false, message: "Failed to fetch incomes" });
   }
 };
 
-// ✅ Update Income
 export const updateIncome = async (req, res) => {
   try {
     const { id } = req.params;
-    const { amount, description, category, transactionDate } = req.body;
+    if (!isValidId(id))
+      return res.status(400).json({ success: false, message: "Invalid income id" });
+
+    const { error, values } = validateIncomeInput(req.body ?? {}, { partial: true });
+    if (error) return res.status(400).json({ success: false, message: error });
+    if (Object.keys(values).length === 0)
+      return res.status(400).json({ success: false, message: "Nothing to update" });
 
     const income = await Income.findOneAndUpdate(
       { _id: id, userId: req.user.id },
-      {
-        amount: parseFloat(amount),
-        description,
-        category,
-        transactionDate: new Date(transactionDate),
-      },
-      { new: true } // return updated document
+      values,
+      { new: true, runValidators: true }
     );
 
-    if (!income) {
+    if (!income)
       return res.status(404).json({ success: false, message: "Income not found" });
-    }
 
     res.status(200).json({
       success: true,
@@ -98,33 +103,26 @@ export const updateIncome = async (req, res) => {
       data: income,
     });
   } catch (error) {
+    if (sendValidationError(res, error)) return;
     console.error("Update Income Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to update income",
-    });
+    res.status(500).json({ success: false, message: "Failed to update income" });
   }
 };
 
-// ✅ Delete Income
 export const deleteIncome = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidId(id))
+      return res.status(400).json({ success: false, message: "Invalid income id" });
 
     const income = await Income.findOneAndDelete({ _id: id, userId: req.user.id });
-    if (!income) {
+    if (!income)
       return res.status(404).json({ success: false, message: "Income not found" });
-    }
 
-    res.status(200).json({
-      success: true,
-      message: "Income deleted successfully",
-    });
+    res.status(200).json({ success: true, message: "Income deleted successfully" });
   } catch (error) {
+    if (sendValidationError(res, error)) return;
     console.error("Delete Income Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete income",
-    });
+    res.status(500).json({ success: false, message: "Failed to delete income" });
   }
 };

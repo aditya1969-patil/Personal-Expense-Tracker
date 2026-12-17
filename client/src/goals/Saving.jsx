@@ -14,6 +14,10 @@ const Saving = ({ show, onHide, goal, onAddSaving }) => {
       setError("No goal selected");
       return;
     }
+    if (Number(amount) <= 0) {
+      setError("Amount must be greater than 0.");
+      return;
+    }
     setLoading(true);
     setError("");
 
@@ -24,7 +28,6 @@ const Saving = ({ show, onHide, goal, onAddSaving }) => {
       );
 
       if (response.success) {
-        alert("Saving added successfully");
         onAddSaving(response.goal);
         handleClose();
       } else {
@@ -61,7 +64,7 @@ const Saving = ({ show, onHide, goal, onAddSaving }) => {
               type="number"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              min="1"
+              min="0.01"
               step="0.01"
               disabled={loading}
               required
