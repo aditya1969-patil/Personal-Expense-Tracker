@@ -4,7 +4,7 @@ import GoalList from "./GoalList";
 import AddGoalModel from "./AddGoalModel";
 import Saving from "./Saving";
 import apiservice from "../components/services/api.js";
-import styles from "./Goalcard.module.css";
+import styles from "./GoalCard.module.css";
 
 const GoalPage = () => {
   const [goals, setGoals] = useState([]);

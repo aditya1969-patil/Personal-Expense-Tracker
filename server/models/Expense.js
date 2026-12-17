@@ -1,17 +1,3 @@
-// import mongoose from "mongoose";
-
-// const expenseSchema = new mongoose.Schema({
-//   amount: Number,
-//   description: String,
-//   category: String,
-//   transactionDate: String,
-//   userId: String,
-//   userEmail: String,
-//   type: { type: String, default: "expense" },
-// }, { timestamps: true });
-
-// export default mongoose.model("Expense", expenseSchema);
-
 import mongoose from "mongoose";
 
 const expenseSchema = new mongoose.Schema({
