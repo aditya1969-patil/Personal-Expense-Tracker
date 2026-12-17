@@ -33,12 +33,16 @@ const incomeSchema = new mongoose.Schema({
   type: {
     type: String,
     default: "income"
-  }
+  },
+  // Offline-sync id from the client outbox; dedupes retries.
+  clientId: { type: String, maxlength: 100 }
 }, {
   timestamps: true
 });
 
 // Index for better query performance
 incomeSchema.index({ userId: 1, transactionDate: -1 });
+// One record per offline entry per user (sparse: online entries may omit it).
+incomeSchema.index({ userId: 1, clientId: 1 }, { unique: true, sparse: true });
 
 export default mongoose.model("Income", incomeSchema);

@@ -8,6 +8,7 @@ import styles from "../common/CustomCard.module.css";
 import apiService from "../services/api.js";
 import GraphSummary from "../common/GraphSummary.jsx";
 import { round2 } from "../../utils/format";
+import { pendingTransactions } from "../../utils/outbox";
 
 const Dashboard = () => {
   const [income, setIncome] = useState(0);
@@ -69,17 +70,22 @@ const Dashboard = () => {
         return;
       }
 
+      // Pending offline entries count too, so totals match what user entered.
+      const pending = pendingTransactions();
       const totalIncome = round2(
-        (incomesRes.data || []).reduce((sum, item) => sum + item.amount, 0)
+        (incomesRes.data || []).reduce((sum, item) => sum + item.amount, 0) +
+          pending.filter((t) => t.type === "income").reduce((sum, t) => sum + t.amount, 0)
       );
       const totalExpenses = round2(
-        (expensesRes.data || []).reduce((sum, item) => sum + item.amount, 0)
+        (expensesRes.data || []).reduce((sum, item) => sum + item.amount, 0) +
+          pending.filter((t) => t.type === "expense").reduce((sum, t) => sum + t.amount, 0)
       );
 
       setIncome(totalIncome);
       setExpenses(totalExpenses);
       setRemaining(round2(totalIncome - totalExpenses));
       const allTransactions = [
+        ...pending,
         ...(incomesRes.data?.map((item) => ({ ...item, type: "income" })) ||
           []),
         ...(expensesRes.data?.map((item) => ({ ...item, type: "expense" })) ||

@@ -43,11 +43,43 @@ export const addIncome = async (req, res) => {
     const { error, values } = validateIncomeInput(req.body ?? {});
     if (error) return res.status(400).json({ success: false, message: error });
 
-    const income = await Income.create({
-      ...values,
-      userId: req.user.id,
-      userEmail: req.user.email,
-    });
+    // Offline sync dedupe: same clientId from same user = same entry.
+    const clientId =
+      typeof req.body?.clientId === "string" && req.body.clientId.trim()
+        ? req.body.clientId.trim().slice(0, 100)
+        : undefined;
+    if (clientId) {
+      const existing = await Income.findOne({ userId: req.user.id, clientId });
+      if (existing)
+        return res.status(200).json({
+          success: true,
+          message: "Income already synced",
+          data: existing,
+          deduped: true,
+        });
+    }
+    let income;
+    try {
+      income = await Income.create({
+        ...values,
+        ...(clientId ? { clientId } : {}),
+        userId: req.user.id,
+        userEmail: req.user.email,
+      });
+    } catch (err) {
+      // Lost a race with a concurrent retry: return the winner.
+      if (err?.code === 11000 && clientId) {
+        const existing = await Income.findOne({ userId: req.user.id, clientId });
+        if (existing)
+          return res.status(200).json({
+            success: true,
+            message: "Income already synced",
+            data: existing,
+            deduped: true,
+          });
+      }
+      throw err;
+    }
 
     res.status(201).json({
       success: true,
