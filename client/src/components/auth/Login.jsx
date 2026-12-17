@@ -11,6 +11,9 @@ const LoginForm = ({ show, handleClose, switchToRegister, onLoginSuccess }) => {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [infoMessage, setInfoMessage] = useState("");
+  const [forgotMode, setForgotMode] = useState(false);
 
   useEffect(() => {
     const savedEmail = localStorage.getItem("rememberedEmail");
@@ -52,6 +55,7 @@ const LoginForm = ({ show, handleClose, switchToRegister, onLoginSuccess }) => {
       // console.log("Login response:", data);
 
       if (!data.success) {
+        if (data.code === "EMAIL_NOT_VERIFIED") setNeedsVerification(true);
         throw new Error(data.message || "Login failed");
       }
 
@@ -85,6 +89,43 @@ const LoginForm = ({ show, handleClose, switchToRegister, onLoginSuccess }) => {
 
       <Modal.Body>
         {loginError && <Alert variant="danger">{loginError}</Alert>}
+        {infoMessage && <Alert variant="info">{infoMessage}</Alert>}
+        {needsVerification && (
+          <div className="mb-3 text-center">
+            <Button
+              variant="outline-primary"
+              type="button"
+              disabled={loading}
+              onClick={async () => {
+                setLoading(true);
+                const data = await apiService.resendVerification(formData.email);
+                setLoading(false);
+                setInfoMessage(data.message || "Verification link sent if this email is registered.");
+              }}
+            >
+              Resend verification email
+            </Button>
+          </div>
+        )}
+        {forgotMode && (
+          <div className="mb-3">
+            <p className="text-muted">Enter your email above and we will send a password reset link.</p>
+            <Button
+              variant="outline-primary"
+              type="button"
+              className="w-100"
+              disabled={loading || !validateEmail(formData.email)}
+              onClick={async () => {
+                setLoading(true);
+                const data = await apiService.forgotPassword(formData.email);
+                setLoading(false);
+                setInfoMessage(data.message || "If this email is registered, a reset link has been sent.");
+              }}
+            >
+              Send reset link
+            </Button>
+          </div>
+        )}
 
         <Form onSubmit={handleSubmit}>
           <Form.Group className="mb-3">
@@ -123,8 +164,13 @@ const LoginForm = ({ show, handleClose, switchToRegister, onLoginSuccess }) => {
               checked={formData.remember}
               onChange={handleChange}
             />
-            <Button variant="link" className="p-0 text-muted">
-              Forgot password?
+            <Button
+              variant="link"
+              className="p-0 text-muted"
+              type="button"
+              onClick={() => { setForgotMode(!forgotMode); setInfoMessage(""); setLoginError(""); }}
+            >
+              {forgotMode ? "Back to login" : "Forgot password?"}
             </Button>
           </Form.Group>
 

@@ -29,10 +29,17 @@ const request = async (endpoint, options = {}) => {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      // Session expired/invalid on an authenticated call: log out, go to login.
+      if (response.status === 401 && token && !endpoint.startsWith("/auth/login")) {
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        if (window.location.pathname !== "/login") window.location.href = "/login";
+      }
       console.error("API Request Failed:", data.message || response.statusText);
       return {
         success: false,
         status: response.status,
+        code: data.code,
         message: data.message || "Something went wrong.",
       };
     }
@@ -65,6 +72,15 @@ const request = async (endpoint, options = {}) => {
   };
 
   const getCurrentUser = async () => request("/auth/me");
+
+  const resendVerification = async (email) =>
+    request("/auth/resend-verification", { method: "POST", body: JSON.stringify({ email }) });
+
+  const forgotPassword = async (email) =>
+    request("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
+
+  const resetPassword = async (token, password) =>
+    request(`/auth/reset-password/${token}`, { method: "POST", body: JSON.stringify({ password }) });
 
   const logout = () => {
     localStorage.removeItem("token");
@@ -111,6 +127,12 @@ const request = async (endpoint, options = {}) => {
       headers: { Authorization: `Bearer ${token}` },
     });
 
+    if (res.status === 401) {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      window.location.href = "/login";
+      throw new Error("Session expired. Please log in again.");
+    }
     if (!res.ok) throw new Error("Failed to fetch summary data");
 
     return res.json(); 
@@ -124,6 +146,9 @@ const request = async (endpoint, options = {}) => {
     register,
     login,
     getCurrentUser,
+    resendVerification,
+    forgotPassword,
+    resetPassword,
     logout,
     addIncome,
     getIncomes,
